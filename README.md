@@ -8,13 +8,13 @@ Your GIFs, in your own folders. No online GIF library, no account, no third-part
 - Animated GIFs stay animated: they are pasted as files.
 - Fully customizable: one folder = one emotion, and you put whatever GIFs you like in it.
 
-> The app's interface (tray menu, notifications, sample folders) is currently in French. French labels are quoted below with their meaning.
+> The interface is available in English and French. By default it follows your Windows language: see `language` under [Configuration](#configuration).
 
 ## Installation
 
 1. Download `emogif.exe` from the [latest release](../../releases/latest).
 2. Put it anywhere, for example in `%LOCALAPPDATA%\Programs\Emogif\`, and run it.
-3. A 😂 icon appears next to the clock. If you want Emogif to start with Windows, tick **Lancer au démarrage de Windows** ("Start with Windows") in its menu.
+3. A 😂 icon appears next to the clock. If you want Emogif to start with Windows, tick **Start with Windows** in its menu.
 
 On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions.
 
@@ -37,17 +37,17 @@ On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 s
 
 An emotion's first GIF sits on its axis: a straight outward gesture selects it. The next ones alternate right and left.
 
-**Outside a text field**, the center of the wheel turns orange: the GIF is **copied** instead of pasted (notification "GIF copié — Ctrl+V pour coller": "GIF copied — Ctrl+V to paste"). See `outside_text` below.
+**Outside a text field**, the center of the wheel turns orange: the GIF is **copied** instead of pasted ("GIF copied — Ctrl+V to paste"). See `outside_text` below.
 
 ## Your library
 
 ```
 %USERPROFILE%\Emogif\
   emogif.toml
-  1_😂 Rire\
+  1_😂 Laugh\
      laughing-cat.gif
      rofl.gif
-  2_😍 Amour\
+  2_😍 Love\
   3_🔥 Hype\
   ...
 ```
@@ -55,11 +55,11 @@ An emotion's first GIF sits on its axis: a straight outward gesture selects it. 
 - **One folder = one emotion.** Its name is `[number_]emoji label`. The number is optional and not displayed; it sets the order around the wheel: 1 at the top, then clockwise. Rename the sample folders as you like.
 - **Up to 8 emotions** are shown.
 - **Add or remove GIFs** whenever you want: the wheel rereads the folders every time it opens.
-- **Add a GIF from your browser**: right-click the GIF, then "Copy image" or "Copy image address". Then, in the Emogif icon's menu: **Ajouter le GIF copié dans ▸ 😂 Rire** ("Add the copied GIF to ▸ ..."). Emogif downloads the file and checks that it really is a GIF (WebP and MP4 are rejected). This also works with a file copied in File Explorer.
+- **Add a GIF from your browser**: right-click the GIF, then "Copy image" or "Copy image address". Then, in the Emogif icon's menu: **Add the copied GIF to ▸ 😂 Laugh**. Emogif downloads the file and checks that it really is a GIF (WebP and MP4 are rejected). This also works with a file copied in File Explorer.
 
 ## Configuration
 
-`%USERPROFILE%\Emogif\emogif.toml`, also reachable from the **Modifier la configuration** ("Edit configuration") menu item. Changes are applied without restarting.
+`%USERPROFILE%\Emogif\emogif.toml`, also reachable from the **Edit settings** menu item. Changes are applied without restarting.
 
 ```toml
 # Button or shortcut to HOLD to open the wheel.
@@ -71,6 +71,9 @@ trigger = "Mouse5"
 #   "passthrough" the wheel does not open, the button keeps its normal role
 #   "paste"       no detection, always paste
 outside_text = "copy"
+
+# Interface language: "auto" (same as Windows), "en" (English), "fr" (French)
+language = "auto"
 ```
 
 ## What Emogif does on your PC
@@ -83,8 +86,8 @@ Emogif does things that antivirus software keeps an eye on. Here they are, and w
 | Simulates Ctrl+V | to paste the GIF |
 | Uses the clipboard | to hold the GIF while pasting, then **restore** your previous content |
 | Queries Windows accessibility (UI Automation) | to know whether the cursor is in a text field |
-| Downloads a file | only when you click "Ajouter le GIF copié" ("Add the copied GIF"), from the URL you copied |
-| Writes to `HKCU\...\Run` | only if you tick "Lancer au démarrage de Windows" ("Start with Windows") |
+| Downloads a file | only when you click "Add the copied GIF", from the URL you copied |
+| Writes to `HKCU\...\Run` | only if you tick "Start with Windows" |
 
 - **No administrator rights**, no telemetry, no network connection other than the GIF downloads you ask for.
 - Emogif's data stays in `%USERPROFILE%\Emogif`: your GIFs, `emogif.toml`, and `.emogif\recent.toml`, the list of recently used GIFs.

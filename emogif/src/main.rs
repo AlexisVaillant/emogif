@@ -22,6 +22,7 @@ mod decoder;
 mod focus;
 mod hook;
 mod importer;
+mod lang;
 mod library;
 mod media;
 mod overlay;
@@ -46,7 +47,7 @@ use windows::{
             WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW},
         },
     },
-    core::w,
+    core::{HSTRING, w},
 };
 
 fn arg(args: &[String], name: &str) -> Option<String> {
@@ -66,6 +67,8 @@ fn main() {
         eprintln!("Impossible de préparer {} : {e}", root.display());
         std::process::exit(1);
     }
+    let cfg = config::load(&root);
+    lang::set(cfg.language);
 
     if let Some(i) = args.iter().position(|a| a == "--probe") {
         let secs = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(20u64);
@@ -94,9 +97,13 @@ fn main() {
     unsafe {
         let _instance = CreateMutexW(None, true, w!("Local\\Emogif.Instance"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            let text = lang::tr(
+                "Emogif is already running: its 😂 icon is next to the clock.",
+                "Emogif est déjà lancé : son icône 😂 est près de l'horloge.",
+            );
             MessageBoxW(
                 None,
-                w!("Emogif est déjà lancé : son icône 😂 est près de l'horloge."),
+                &HSTRING::from(text),
                 w!("Emogif"),
                 MB_OK | MB_ICONINFORMATION,
             );
@@ -106,7 +113,6 @@ fn main() {
         std::mem::forget(_instance);
     }
 
-    let cfg = config::load(&root);
     let emotions = library::load(&root);
     println!("Emogif — bibliothèque : {}", root.display());
     for e in &emotions {
@@ -141,7 +147,7 @@ fn snapshot(
     let copy_mode = std::env::args().any(|a| a == "--copy-mode");
     let view = overlay::build_view(&emotions, hover, gif, page, copy_mode, |p| thumbs.get(p));
     if std::env::args().any(|a| a == "--toast") {
-        r.draw_toast("📋  GIF copié — Ctrl+V pour coller").map_err(|e| e.to_string())?;
+        r.draw_toast(overlay::copied_toast()).map_err(|e| e.to_string())?;
     } else {
         r.draw(&view).map_err(|e| e.to_string())?;
     }

@@ -54,6 +54,7 @@ use windows::{
 
 use crate::{
     config::{self, Config, MouseButton, OutsideText, Trigger},
+    lang::{self, tr},
     decoder::Decoder,
     focus::FocusProbe,
     hook::{
@@ -301,6 +302,11 @@ fn config_mtime(root: &Path) -> Option<SystemTime> {
     std::fs::metadata(root.join("emogif.toml")).and_then(|m| m.modified()).ok()
 }
 
+/// Message affiché quand le GIF est copié au lieu d'être collé.
+pub fn copied_toast() -> &'static str {
+    tr("📋  GIF copied — Ctrl+V to paste", "📋  GIF copié — Ctrl+V pour coller")
+}
+
 /// Texte du centre et couronne à partir de l'état de sélection. Partagé
 /// avec le mode `--snapshot`.
 pub fn build_view<'a>(
@@ -327,18 +333,18 @@ pub fn build_view<'a>(
         }
         (Some(e), None) => {
             let count = match e.gifs.len() {
-                0 => "dossier vide".to_string(),
+                0 => tr("empty folder", "dossier vide").to_string(),
                 1 => "1 GIF".to_string(),
                 k => format!("{k} GIFs"),
             };
             (e.title(), format!("{count}{}", page_info(e)))
         }
-        (None, _) if emotions.is_empty() => ("Emogif".into(), "aucune émotion".into()),
-        (None, _) => ("Emogif".into(), "choisis une émotion".into()),
+        (None, _) if emotions.is_empty() => ("Emogif".into(), tr("no emotions", "aucune émotion").into()),
+        (None, _) => ("Emogif".into(), tr("pick an emotion", "choisis une émotion").into()),
     };
     let sub = match (copy_mode, hover) {
-        (true, Some(_)) => "sera copié".into(),
-        (true, None) => "pas de zone de texte".into(),
+        (true, Some(_)) => tr("will be copied", "sera copié").into(),
+        (true, None) => tr("no text field", "mode copie").into(),
         (false, _) => sub,
     };
     View { emotions, hover, ring, title, sub, copy_mode }
@@ -494,7 +500,10 @@ impl App {
         self.menu_source = importer::from_clipboard();
         let add = match &self.menu_source {
             Some(src) if !self.emotions.is_empty() => Item::Sub {
-                text: format!("Ajouter le GIF copié ({}) dans", src.describe()),
+                text: tr(
+                    format!("Add the copied GIF ({}) to", src.describe()),
+                    format!("Ajouter le GIF copié ({}) dans", src.describe()),
+                ),
                 items: self
                     .emotions
                     .iter()
@@ -508,7 +517,8 @@ impl App {
                     .collect(),
             },
             _ => Item::Action {
-                text: "Ajouter un GIF : copie d'abord un GIF ou son adresse".into(),
+                text: tr("Add a GIF: first copy a GIF or its address", "Ajouter un GIF : copie d'abord un GIF ou son adresse")
+                    .into(),
                 id: 0,
                 checked: false,
                 enabled: false,
@@ -516,19 +526,22 @@ impl App {
         };
         let action = |text: &str, id| Item::Action { text: text.into(), id, checked: false, enabled: true };
         vec![
-            Item::Title(format!("Emogif · maintiens {}", self.trigger_text)),
+            Item::Title(tr(
+                format!("Emogif · hold {}", self.trigger_text),
+                format!("Emogif · maintiens {}", self.trigger_text),
+            )),
             Item::Separator,
-            action("Ouvrir le dossier des GIFs", ID_OPEN_FOLDER),
+            action(tr("Open the GIF folder", "Ouvrir le dossier des GIFs"), ID_OPEN_FOLDER),
             add,
-            action("Modifier la configuration", ID_EDIT_CONFIG),
+            action(tr("Edit settings", "Modifier la configuration"), ID_EDIT_CONFIG),
             Item::Action {
-                text: "Lancer au démarrage de Windows".into(),
+                text: tr("Start with Windows", "Lancer au démarrage de Windows").into(),
                 id: ID_STARTUP,
                 checked: startup::is_enabled(),
                 enabled: true,
             },
             Item::Separator,
-            action("Quitter Emogif", ID_QUIT),
+            action(tr("Quit Emogif", "Quitter Emogif"), ID_QUIT),
         ]
     }
 
@@ -552,9 +565,21 @@ impl App {
             ID_STARTUP => {
                 let enable = !startup::is_enabled();
                 match startup::set(enable) {
-                    Ok(()) if enable => self.tray.notify("Emogif", "Emogif se lancera au démarrage de Windows.", false),
-                    Ok(()) => self.tray.notify("Emogif", "Emogif ne se lancera plus au démarrage.", false),
-                    Err(e) => self.tray.notify("Emogif", &format!("Réglage impossible : {e}"), true),
+                    Ok(()) if enable => self.tray.notify(
+                        "Emogif",
+                        tr("Emogif will start with Windows.", "Emogif se lancera au démarrage de Windows."),
+                        false,
+                    ),
+                    Ok(()) => self.tray.notify(
+                        "Emogif",
+                        tr("Emogif will no longer start with Windows.", "Emogif ne se lancera plus au démarrage."),
+                        false,
+                    ),
+                    Err(e) => self.tray.notify(
+                        "Emogif",
+                        &tr(format!("Could not change the setting: {e}"), format!("Réglage impossible : {e}")),
+                        true,
+                    ),
                 }
             }
             ID_QUIT => {
@@ -589,11 +614,11 @@ impl App {
             match r {
                 Ok((emotion, file)) => {
                     println!("GIF ajouté : {emotion} ← {file}");
-                    self.tray.notify("GIF ajouté", &format!("{file} → {emotion}"), false);
+                    self.tray.notify(tr("GIF added", "GIF ajouté"), &format!("{file} → {emotion}"), false);
                 }
                 Err(e) => {
                     eprintln!("Ajout impossible : {e}");
-                    self.tray.notify("GIF non ajouté", &e, true);
+                    self.tray.notify(tr("GIF not added", "GIF non ajouté"), &e, true);
                 }
             }
         }
@@ -619,9 +644,14 @@ impl App {
         };
         self.outside = cfg.outside_text;
         self.trigger_text = cfg.trigger_text.clone();
+        lang::set(cfg.language);
         hook::set_trigger(cfg.trigger);
         println!("Configuration rechargée : {} · hors zone de texte : {:?}", cfg.trigger_text, cfg.outside_text);
-        self.tray.notify("Configuration rechargée", &format!("Raccourci : {}", cfg.trigger_text), false);
+        self.tray.notify(
+            tr("Settings reloaded", "Configuration rechargée"),
+            &tr(format!("Shortcut: {}", cfg.trigger_text), format!("Raccourci : {}", cfg.trigger_text)),
+            false,
+        );
     }
 
     // ---- Zone de texte ----------------------------------------------------
@@ -905,7 +935,7 @@ impl App {
                 });
             }
             Focus::NotText => match paste::copy_file(&path) {
-                Ok(()) => self.show_toast("📋  GIF copié — Ctrl+V pour coller"),
+                Ok(()) => self.show_toast(copied_toast()),
                 Err(e) => eprintln!("Copie impossible : {e}"),
             },
             Focus::Pending => {

@@ -24,7 +24,7 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::paste::open_clipboard;
+use crate::{lang::tr, paste::open_clipboard};
 
 const CF_UNICODETEXT: u32 = 13;
 const CF_HDROP: u32 = 15;
@@ -134,8 +134,17 @@ fn sniff(head: &[u8]) -> &'static str {
         [0x89, b'P', b'N', b'G', ..] => "PNG",
         [0xFF, 0xD8, ..] => "JPEG",
         [_, _, _, _, b'f', b't', b'y', b'p', ..] => "MP4",
-        [b'<', ..] => "une page web",
-        _ => "un format inconnu",
+        [b'<', ..] => "HTML",
+        _ => "?",
+    }
+}
+
+/// Le format, tel qu'on le nomme dans un message.
+fn describe_kind(kind: &str) -> &str {
+    match kind {
+        "HTML" => tr("a web page", "une page web"),
+        "?" => tr("an unknown format", "un format inconnu"),
+        k => k,
     }
 }
 
@@ -192,7 +201,8 @@ pub fn add(source: &Source, dir: &Path) -> Result<PathBuf, String> {
         Source::File(src) => {
             let head = fs::read(src).map_err(|e| e.to_string())?;
             if sniff(&head) != "GIF" {
-                return Err(format!("ce fichier n'est pas un GIF ({})", sniff(&head)));
+                let kind = describe_kind(sniff(&head));
+                return Err(tr(format!("this file is not a GIF ({kind})"), format!("ce fichier n'est pas un GIF ({kind})")));
             }
             let name = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let dest = unique(dir, &name);
@@ -210,13 +220,14 @@ pub fn add(source: &Source, dir: &Path) -> Result<PathBuf, String> {
                     0,
                     None,
                 )
-                .map_err(|e| format!("téléchargement impossible : {}", e.message()))?;
+                .map_err(|e| tr(format!("download failed: {}", e.message()), format!("téléchargement impossible : {}", e.message())))?;
             }
             let head = fs::read(&part).map_err(|e| e.to_string())?;
             let kind = sniff(&head);
             if kind != "GIF" {
                 let _ = fs::remove_file(&part);
-                return Err(format!("ce n'est pas un GIF mais {kind}"));
+                let kind = describe_kind(kind);
+                return Err(tr(format!("this is not a GIF but {kind}"), format!("ce n'est pas un GIF mais {kind}")));
             }
             let dest = unique(dir, &name_from_url(url));
             fs::rename(&part, &dest).map_err(|e| e.to_string())?;
@@ -274,6 +285,6 @@ mod tests {
     fn sniffs_formats() {
         assert_eq!(sniff(b"GIF89a...."), "GIF");
         assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), "WebP");
-        assert_eq!(sniff(b"<!doctype html>"), "une page web");
+        assert_eq!(sniff(b"<!doctype html>"), "HTML");
     }
 }

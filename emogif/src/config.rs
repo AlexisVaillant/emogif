@@ -2,11 +2,32 @@
 
 use std::{fs, io, path::Path, path::PathBuf};
 
+use crate::lang::{self, Language};
+
 /// Bouton latéral « avancer » : rarement utilisé, contrairement à
 /// « précédent » (retour du navigateur) et au clic molette.
 pub const DEFAULT_TRIGGER: &str = "Mouse5";
 
-const DEFAULT_TOML: &str = r#"# Emogif — configuration
+const DEFAULT_TOML_EN: &str = r#"# Emogif — settings
+#
+# Button or shortcut to HOLD to open the wheel, then release to paste.
+# A short press keeps the wheel open: then pick with a click.
+#
+# Examples: "Mouse5" (forward side button), "Mouse4", "MiddleClick",
+#           "Ctrl+Shift+G", "Alt+Q", "F13"
+trigger = "Mouse5"
+
+# Outside a text field:
+#   "copy"        the wheel opens, the GIF is copied (Ctrl+V to paste it)
+#   "passthrough" the wheel does not open, the button keeps its normal role
+#   "paste"       no detection, always paste
+outside_text = "copy"
+
+# Interface language: "auto" (same as Windows), "en" (English), "fr" (French)
+language = "auto"
+"#;
+
+const DEFAULT_TOML_FR: &str = r#"# Emogif — configuration
 #
 # Bouton ou raccourci à MAINTENIR pour ouvrir la roue, puis relâcher pour
 # coller. Un appui bref garde la roue ouverte : on choisit alors au clic.
@@ -20,11 +41,26 @@ trigger = "Mouse5"
 #   "passthrough" la roue ne s'ouvre pas, le bouton garde son rôle normal
 #   "paste"       pas de détection, on colle toujours
 outside_text = "copy"
+
+# Langue de l'interface : "auto" (celle de Windows), "en" (anglais), "fr" (français)
+language = "auto"
 "#;
 
-/// Émotions créées au premier lancement. Le préfixe numérique fixe l'ordre
-/// autour de la roue (1 = en haut, puis sens horaire) ; il n'est pas affiché.
-const SAMPLE_EMOTIONS: &[&str] = &[
+/// Émotions créées au premier lancement, dans la langue de Windows. Le
+/// préfixe numérique fixe l'ordre autour de la roue (1 = en haut, puis sens
+/// horaire) ; il n'est pas affiché.
+const SAMPLE_EMOTIONS_EN: &[&str] = &[
+    "1_😂 Laugh",
+    "2_😍 Love",
+    "3_🔥 Hype",
+    "4_👍 OK",
+    "5_🤔 Hmm",
+    "6_😮 Surprise",
+    "7_😡 Angry",
+    "8_😭 Sad",
+];
+
+const SAMPLE_EMOTIONS_FR: &[&str] = &[
     "1_😂 Rire",
     "2_😍 Amour",
     "3_🔥 Hype",
@@ -72,12 +108,15 @@ struct FileConfig {
     trigger: Option<String>,
     #[serde(default)]
     outside_text: OutsideText,
+    #[serde(default)]
+    language: Language,
 }
 
 pub struct Config {
     pub trigger: Trigger,
     pub trigger_text: String,
     pub outside_text: OutsideText,
+    pub language: Language,
 }
 
 pub fn default_root() -> PathBuf {
@@ -88,13 +127,14 @@ pub fn default_root() -> PathBuf {
 /// Crée la bibliothèque et sa configuration au premier lancement.
 pub fn ensure_root(root: &Path) -> io::Result<()> {
     let first_run = !root.exists();
+    let french = lang::system_is_french();
     fs::create_dir_all(root)?;
     let toml = root.join("emogif.toml");
     if !toml.exists() {
-        fs::write(&toml, DEFAULT_TOML)?;
+        fs::write(&toml, if french { DEFAULT_TOML_FR } else { DEFAULT_TOML_EN })?;
     }
     if first_run {
-        for name in SAMPLE_EMOTIONS {
+        for name in if french { SAMPLE_EMOTIONS_FR } else { SAMPLE_EMOTIONS_EN } {
             fs::create_dir_all(root.join(name))?;
         }
         println!("Bibliothèque créée : {}", root.display());
@@ -115,13 +155,14 @@ pub fn load(root: &Path) -> Config {
         .unwrap_or_default();
     let text = file.trigger.unwrap_or_else(|| DEFAULT_TRIGGER.into());
     match parse_trigger(&text) {
-        Ok(trigger) => Config { trigger, trigger_text: text, outside_text: file.outside_text },
+        Ok(trigger) => Config { trigger, trigger_text: text, outside_text: file.outside_text, language: file.language },
         Err(e) => {
             eprintln!("Raccourci « {text} » invalide ({e}), « {DEFAULT_TRIGGER} » utilisé.");
             Config {
                 trigger: parse_trigger(DEFAULT_TRIGGER).unwrap(),
                 trigger_text: DEFAULT_TRIGGER.into(),
                 outside_text: file.outside_text,
+                language: file.language,
             }
         }
     }
@@ -211,10 +252,16 @@ mod tests {
 
     #[test]
     fn default_toml_is_valid() {
-        let f: FileConfig = toml::from_str(DEFAULT_TOML).unwrap();
-        assert_eq!(f.trigger.as_deref(), Some(DEFAULT_TRIGGER));
-        assert_eq!(f.outside_text, OutsideText::Copy);
-        let f: FileConfig = toml::from_str("outside_text = \"passthrough\"").unwrap();
+        for text in [DEFAULT_TOML_EN, DEFAULT_TOML_FR] {
+            let f: FileConfig = toml::from_str(text).unwrap();
+            assert_eq!(f.trigger.as_deref(), Some(DEFAULT_TRIGGER));
+            assert_eq!(f.outside_text, OutsideText::Copy);
+            assert_eq!(f.language, Language::Auto);
+        }
+        let f: FileConfig = toml::from_str("outside_text = \"passthrough\"\nlanguage = \"fr\"").unwrap();
         assert_eq!(f.outside_text, OutsideText::Passthrough);
+        assert_eq!(f.language, Language::Fr);
+        let f: FileConfig = toml::from_str("").unwrap();
+        assert_eq!(f.language, Language::Auto);
     }
 }
