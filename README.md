@@ -1,113 +1,115 @@
 # Emogif
 
-**Des GIFs aussi rapides que des emojis.** Maintiens un bouton de la souris : une roue d'émotions apparaît. Vise une émotion, puis un GIF, relâche : le GIF est collé là où tu écris (Discord, Teams, Slack, navigateur...).
+**GIFs as fast as emojis.** Hold a mouse button and a wheel of emotions appears. Point at an emotion, then at a GIF, and release: the GIF is pasted where you are typing (Discord, Teams, Slack, your browser...).
 
-Tes GIFs, rangés dans tes dossiers. Aucune banque de GIFs en ligne, aucun compte, aucun service tiers.
+Your GIFs, in your own folders. No online GIF library, no account, no third-party service.
 
-- Application Windows légère, écrite en Rust (un seul `.exe` d'environ 700 Ko).
-- GIFs animés conservés : ils sont collés comme des fichiers.
-- Entièrement personnalisable : un dossier = une émotion, et tu y mets les GIFs que tu veux.
+- Lightweight Windows app written in Rust (a single `.exe` of about 700 KB).
+- Animated GIFs stay animated: they are pasted as files.
+- Fully customizable: one folder = one emotion, and you put whatever GIFs you like in it.
+
+> The app's interface (tray menu, notifications, sample folders) is currently in French. French labels are quoted below with their meaning.
 
 ## Installation
 
-1. Télécharge `emogif.exe` dans la [dernière release](../../releases/latest).
-2. Place-le où tu veux, par exemple `%LOCALAPPDATA%\Programs\Emogif\`, puis lance-le.
-3. Une icône 😂 apparaît près de l'horloge. Coche **Lancer au démarrage de Windows** dans son menu si tu veux.
+1. Download `emogif.exe` from the [latest release](../../releases/latest).
+2. Put it anywhere, for example in `%LOCALAPPDATA%\Programs\Emogif\`, and run it.
+3. A 😂 icon appears next to the clock. If you want Emogif to start with Windows, tick **Lancer au démarrage de Windows** ("Start with Windows") in its menu.
 
-Au premier lancement, Emogif crée ta bibliothèque dans `%USERPROFILE%\Emogif`, avec 8 émotions d'exemple.
+On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions.
 
-> Windows peut afficher « Windows a protégé votre ordinateur » pour une application récente : c'est l'avertissement SmartScreen, qui s'atténue avec le temps. Voir [Vérifier un téléchargement](#vérifier-un-téléchargement).
+> Windows may show "Windows protected your PC" for a recent app: this is the SmartScreen warning, which fades over time. See [Verifying a download](#verifying-a-download).
 
-## Utilisation
+## Usage
 
-| Geste | Effet |
+| Gesture | Effect |
 |---|---|
-| Maintenir **Mouse5** (bouton latéral « avancer ») | ouvre la roue autour de la souris |
-| Viser une émotion | sa couronne de GIFs apparaît |
-| Continuer vers l'extérieur, viser un GIF | il s'agrandit et s'anime |
-| **Relâcher** sur un GIF | colle ce GIF |
-| Relâcher sur une émotion | colle le dernier GIF utilisé pour cette émotion |
-| Revenir vers le centre | rechoisir l'émotion |
-| Molette | page de GIFs suivante (8 par page) |
-| Appui bref sur le bouton | la roue reste ouverte : choisir au clic |
-| Clic droit, Échap, clic au centre | annuler |
-| Touches 1 à 8 | GIF n de l'émotion survolée, sinon émotion n |
+| Hold **Mouse5** (the "forward" side button) | opens the wheel around the mouse |
+| Point at an emotion | its ring of GIFs appears |
+| Keep moving outwards, point at a GIF | it grows and plays |
+| **Release** on a GIF | pastes that GIF |
+| Release on an emotion | pastes the last GIF you used for that emotion |
+| Move back to the center | pick another emotion |
+| Mouse wheel | next page of GIFs (8 per page) |
+| Short press on the button | the wheel stays open: pick with a click |
+| Right click, Esc, click in the center | cancel |
+| Keys 1 to 8 | GIF n of the hovered emotion, otherwise emotion n |
 
-Le premier GIF d'une émotion est dans l'axe : un geste tout droit vers l'extérieur le sélectionne. Les suivants alternent à droite et à gauche.
+An emotion's first GIF sits on its axis: a straight outward gesture selects it. The next ones alternate right and left.
 
-**Hors d'une zone de texte**, le centre de la roue devient orange : le GIF est **copié** au lieu d'être collé (« GIF copié — Ctrl+V pour coller »). Voir `outside_text` ci-dessous.
+**Outside a text field**, the center of the wheel turns orange: the GIF is **copied** instead of pasted (notification "GIF copié — Ctrl+V pour coller": "GIF copied — Ctrl+V to paste"). See `outside_text` below.
 
-## Ta bibliothèque
+## Your library
 
 ```
 %USERPROFILE%\Emogif\
   emogif.toml
   1_😂 Rire\
-     chat-qui-rit.gif
-     mort-de-rire.gif
+     laughing-cat.gif
+     rofl.gif
   2_😍 Amour\
   3_🔥 Hype\
   ...
 ```
 
-- **Un dossier = une émotion.** Son nom est `[numéro_]emoji libellé`. Le numéro, facultatif et non affiché, fixe l'ordre autour de la roue : 1 en haut, puis dans le sens horaire.
-- **8 émotions maximum** affichées.
-- **Ajoute ou retire des GIFs** quand tu veux : la roue relit les dossiers à chaque ouverture.
-- **Ajouter un GIF depuis le navigateur** : clic droit sur le GIF, puis « Copier l'image » ou « Copier l'adresse de l'image ». Ensuite, dans le menu de l'icône Emogif : **Ajouter le GIF copié dans ▸ 😂 Rire**. Emogif télécharge le fichier et vérifie que c'est bien un GIF (les WebP et MP4 sont refusés). Ça marche aussi avec un fichier copié dans l'Explorateur.
+- **One folder = one emotion.** Its name is `[number_]emoji label`. The number is optional and not displayed; it sets the order around the wheel: 1 at the top, then clockwise. Rename the sample folders as you like.
+- **Up to 8 emotions** are shown.
+- **Add or remove GIFs** whenever you want: the wheel rereads the folders every time it opens.
+- **Add a GIF from your browser**: right-click the GIF, then "Copy image" or "Copy image address". Then, in the Emogif icon's menu: **Ajouter le GIF copié dans ▸ 😂 Rire** ("Add the copied GIF to ▸ ..."). Emogif downloads the file and checks that it really is a GIF (WebP and MP4 are rejected). This also works with a file copied in File Explorer.
 
 ## Configuration
 
-`%USERPROFILE%\Emogif\emogif.toml`, accessible aussi par le menu **Modifier la configuration** :
+`%USERPROFILE%\Emogif\emogif.toml`, also reachable from the **Modifier la configuration** ("Edit configuration") menu item. Changes are applied without restarting.
 
 ```toml
-# Bouton ou raccourci à MAINTENIR pour ouvrir la roue.
+# Button or shortcut to HOLD to open the wheel.
 # "Mouse5", "Mouse4", "MiddleClick", "Ctrl+Shift+G", "Alt+Q", "F13"...
 trigger = "Mouse5"
 
-# Hors d'une zone de texte :
-#   "copy"        la roue s'ouvre, le GIF est copié (Ctrl+V pour le coller)
-#   "passthrough" la roue ne s'ouvre pas, le bouton garde son rôle normal
-#   "paste"       pas de détection, on colle toujours
+# Outside a text field:
+#   "copy"        the wheel opens, the GIF is copied (Ctrl+V to paste it)
+#   "passthrough" the wheel does not open, the button keeps its normal role
+#   "paste"       no detection, always paste
 outside_text = "copy"
 ```
 
-## Ce que fait Emogif sur ton PC
+## What Emogif does on your PC
 
-Emogif fait des choses qu'un antivirus surveille. Voici lesquelles, et pourquoi :
+Emogif does things that antivirus software keeps an eye on. Here they are, and why:
 
-| Action | Pourquoi |
+| Action | Why |
 |---|---|
-| Intercepte le bouton de souris ou le raccourci choisi (hook bas niveau) | ouvrir la roue ; les autres touches et clics passent sans être lus ni enregistrés |
-| Simule Ctrl+V | coller le GIF |
-| Utilise le presse-papier | y placer le GIF le temps du collage, puis **restaurer** ton contenu précédent |
-| Interroge l'accessibilité Windows (UI Automation) | savoir si le curseur est dans une zone de texte |
-| Télécharge un fichier | uniquement quand tu cliques sur « Ajouter le GIF copié », depuis l'URL que tu as copiée |
-| Écrit dans `HKCU\...\Run` | uniquement si tu coches « Lancer au démarrage de Windows » |
+| Intercepts the chosen mouse button or shortcut (low-level hook) | to open the wheel; other keys and clicks pass through without being read or recorded |
+| Simulates Ctrl+V | to paste the GIF |
+| Uses the clipboard | to hold the GIF while pasting, then **restore** your previous content |
+| Queries Windows accessibility (UI Automation) | to know whether the cursor is in a text field |
+| Downloads a file | only when you click "Ajouter le GIF copié" ("Add the copied GIF"), from the URL you copied |
+| Writes to `HKCU\...\Run` | only if you tick "Lancer au démarrage de Windows" ("Start with Windows") |
 
-- **Aucun droit administrateur**, aucune télémétrie, aucune connexion réseau en dehors de l'ajout de GIF que tu demandes.
-- Les données d'Emogif restent dans `%USERPROFILE%\Emogif` : tes GIFs, `emogif.toml`, et `.emogif\recent.toml`, la liste des derniers GIFs utilisés.
+- **No administrator rights**, no telemetry, no network connection other than the GIF downloads you ask for.
+- Emogif's data stays in `%USERPROFILE%\Emogif`: your GIFs, `emogif.toml`, and `.emogif\recent.toml`, the list of recently used GIFs.
 
-**Limite :** Windows interdit de simuler des frappes vers une application lancée en administrateur. Dans ce cas, fais Ctrl+V toi-même.
+**Limitation:** Windows does not allow simulating keystrokes into an app running as administrator. In that case, press Ctrl+V yourself.
 
-## Vérifier un téléchargement
+## Verifying a download
 
-Les releases sont compilées par GitHub Actions à partir de ce dépôt ([workflow](.github/workflows/release.yml)), avec une attestation de provenance. Avec la [CLI GitHub](https://cli.github.com/) :
+Releases are built by GitHub Actions from this repository ([workflow](.github/workflows/release.yml)), with a build provenance attestation. With the [GitHub CLI](https://cli.github.com/):
 
 ```powershell
-gh attestation verify emogif.exe --repo <propriétaire>/<dépôt>
+gh attestation verify emogif.exe --repo AlexisVaillant/emogif
 ```
 
-Les sommes SHA-256 sont dans `SHA256SUMS.txt` de chaque release :
+SHA-256 checksums are in each release's `SHA256SUMS.txt`:
 
 ```powershell
 Get-FileHash emogif.exe -Algorithm SHA256
 ```
 
-## Compiler soi-même
+## Building from source
 
-Prérequis :
-- [Rust](https://rustup.rs) ;
-- Visual Studio Build Tools, avec l'option « Développement Desktop en C++ ».
+Requirements:
+- [Rust](https://rustup.rs);
+- Visual Studio Build Tools, with the "Desktop development with C++" workload.
 
 ```powershell
 cd emogif
@@ -115,33 +117,33 @@ cargo build --release
 .\target\release\emogif.exe
 ```
 
-Options pour le développement :
+Development options:
 
-| Option | Effet |
+| Option | Effect |
 |---|---|
-| `--library <dossier>` | utiliser une autre bibliothèque |
-| `--probe 20` | afficher chaque seconde, pendant 20 s, si le curseur est dans une zone de texte |
-| `--snapshot roue.bmp --hover 2 --gif 1` | dessiner la roue dans une image, sans l'afficher |
+| `--library <folder>` | use another library |
+| `--probe 20` | print every second, for 20 s, whether the cursor is in a text field |
+| `--snapshot wheel.bmp --hover 2 --gif 1` | render the wheel to an image without showing it |
 
-Lancé depuis un terminal, Emogif y écrit son journal.
+When started from a terminal, Emogif writes its log there.
 
-Structure de `emogif/src` :
+Layout of `emogif/src`:
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `hook.rs` | interception du déclencheur |
-| `overlay.rs` | fenêtre et logique de la roue |
-| `render.rs` | dessin Direct2D |
-| `wheel.rs` | géométrie |
-| `paste.rs` | presse-papier et collage |
-| `focus.rs` | détection de zone de texte |
-| `media.rs`, `decoder.rs` | décodage des GIFs |
-| `library.rs` | lecture des dossiers |
-| `importer.rs` | ajout depuis le presse-papier |
-| `tray.rs` | icône et menu |
-| `startup.rs` | lancement au démarrage |
+| `hook.rs` | trigger interception |
+| `overlay.rs` | wheel window and logic |
+| `render.rs` | Direct2D drawing |
+| `wheel.rs` | geometry |
+| `paste.rs` | clipboard and pasting |
+| `focus.rs` | text field detection |
+| `media.rs`, `decoder.rs` | GIF decoding |
+| `library.rs` | folder reading |
+| `importer.rs` | adding GIFs from the clipboard |
+| `tray.rs` | tray icon and menu |
+| `startup.rs` | start with Windows |
 | `config.rs` | configuration |
 
-## Licence
+## License
 
 [MIT](LICENSE)
