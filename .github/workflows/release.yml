@@ -1,0 +1,107 @@
+# Version officielle : pousser un tag « v0.2.0 » (identique à la version de
+# emogif/Cargo.toml) lance ce workflow.
+#
+# 1. Compilation sur les machines de GitHub (pas sur un PC perso).
+# 2. Signature de code via SignPath, si configurée (voir plus bas).
+# 3. Attestation de provenance : n'importe qui peut vérifier que l'exe vient
+#    de ce dépôt et de ce commit :
+#      gh attestation verify emogif.exe --repo <propriétaire>/<dépôt>
+# 4. Release GitHub avec l'exe, un zip et les sommes SHA-256.
+#
+# Signature SignPath (gratuite pour l'open source, https://signpath.org) :
+# une fois le projet accepté, créer dans Settings › Secrets and variables
+# › Actions :
+#   secret   SIGNPATH_API_TOKEN
+#   variable SIGNPATH_ORGANIZATION_ID
+#   variable SIGNPATH_PROJECT_SLUG          (ex. emogif)
+#   variable SIGNPATH_SIGNING_POLICY_SLUG   (ex. release-signing)
+# Sans ces réglages, la release est publiée non signée (mais attestée).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write       # créer la release
+  id-token: write       # attestation de provenance
+  attestations: write
+  actions: read         # SignPath lit l'artefact
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Le tag correspond à la version de Cargo.toml
+        shell: pwsh
+        working-directory: emogif
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} ≠ version v$version de Cargo.toml"
+          }
+
+      - name: Tests
+        working-directory: emogif
+        run: cargo test --release
+
+      - name: Compilation
+        working-directory: emogif
+        run: cargo build --release --locked
+
+      - name: Exe non signé
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: emogif-unsigned
+          path: emogif/target/release/emogif.exe
+          if-no-files-found: error
+
+      - name: Signature (SignPath)
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Préparer les fichiers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          $exe = if (Test-Path signed/emogif.exe) { "signed/emogif.exe" } else { "emogif/target/release/emogif.exe" }
+          Copy-Item $exe dist/emogif.exe
+          $sig = Get-AuthenticodeSignature dist/emogif.exe
+          "Signature : $($sig.Status) $($sig.SignerCertificate.Subject)"
+          Compress-Archive -Path dist/emogif.exe, README.md, LICENSE* -DestinationPath "dist/emogif-${{ github.ref_name }}-windows-x64.zip" -ErrorAction SilentlyContinue
+          if (-not (Test-Path "dist/emogif-${{ github.ref_name }}-windows-x64.zip")) {
+            Compress-Archive -Path dist/emogif.exe -DestinationPath "dist/emogif-${{ github.ref_name }}-windows-x64.zip"
+          }
+          Get-ChildItem dist -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt -Encoding utf8
+          Get-Content dist/SHA256SUMS.txt
+
+      # Après la signature : l'attestation porte sur l'exe réellement publié.
+      - name: Attestation de provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/emogif.exe
+            dist/*.zip
+
+      - name: Release GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/emogif.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
