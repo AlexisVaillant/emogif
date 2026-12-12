@@ -1,0 +1,5 @@
+# Commits that only reformat code: `git blame` and GitHub skip them.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the crate with cargo fmt
+958eb2be47177fdda2824d2fc79f101d3accb35f

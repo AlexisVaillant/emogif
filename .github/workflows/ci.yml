@@ -1,4 +1,4 @@
-# Tests et compilation à chaque push / pull request.
+# Formatage, lint, tests et compilation à chaque push / pull request.
 name: CI
 
 on:
@@ -19,10 +19,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emogif
+      # En premier : le plus rapide, échoue avant de compiler.
+      - run: cargo fmt --check
       - run: cargo clippy --release -- -D warnings
       - run: cargo test --release
       - run: cargo build --release
