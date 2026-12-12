@@ -1,8 +1,8 @@
-//! Décodage en arrière-plan : la roue ne gèle jamais, même avec de gros GIFs.
+//! Background decoding: the wheel never freezes, even with large GIFs.
 //!
-//! Deux threads : un pour les miniatures (première image), un pour
-//! l'animation du GIF survolé. Les résultats sont déposés dans une file et la
-//! fenêtre est réveillée par un message.
+//! Two threads: one for thumbnails (first frame), one for the animation of
+//! the hovered GIF. Results are pushed to a queue and the window is woken up
+//! with a message.
 
 use std::{
     path::{Path, PathBuf},
@@ -21,12 +21,12 @@ use crate::{
     media::{self, Frame},
 };
 
-/// Décode sans jamais tuer le thread : les fichiers viennent de l'utilisateur
-/// ou d'Internet, et un bug de décodage sur un seul GIF ne doit pas priver
-/// la roue de miniatures jusqu'au redémarrage.
+/// Decodes without ever killing the thread: files come from the user or
+/// from the Internet, and a decoding bug on a single GIF must not leave the
+/// wheel without thumbnails until the next restart.
 fn decode_safely(path: &Path, first_only: bool) -> Result<Vec<Frame>, String> {
     logging::catch_panic(|| media::decode(path, media::MAX_SIDE, first_only))
-        .unwrap_or_else(|| Err("erreur interne de décodage".into()))
+        .unwrap_or_else(|| Err("internal decoding error".into()))
 }
 
 pub struct Done {
@@ -38,8 +38,8 @@ pub struct Done {
 pub struct Decoder {
     thumbs: mpsc::Sender<PathBuf>,
     anims: mpsc::Sender<PathBuf>,
-    /// L'animation encore voulue : les demandes périmées (survol rapide)
-    /// sont sautées sans être décodées.
+    /// The animation still wanted: stale requests (fast hovering) are
+    /// skipped without being decoded.
     wanted: Arc<Mutex<Option<PathBuf>>>,
     done: Arc<Mutex<Vec<Done>>>,
 }
@@ -68,7 +68,7 @@ impl Decoder {
                         }
                     }
                 })
-                .expect("thread de décodage");
+                .expect("decoder thread");
             tx
         };
         Self {
@@ -83,7 +83,7 @@ impl Decoder {
         let _ = self.thumbs.send(path);
     }
 
-    /// Demande l'animation de `path`, ou annule (None).
+    /// Requests the animation of `path`, or cancels it (None).
     pub fn anim(&self, path: Option<PathBuf>) {
         *self.wanted.lock().unwrap() = path.clone();
         if let Some(p) = path {

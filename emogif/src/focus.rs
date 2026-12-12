@@ -1,15 +1,15 @@
-//! Le curseur est-il dans une zone de texte ?
+//! Is the caret in a text field?
 //!
-//! Deux indices, du plus rapide au plus complet :
-//! 1. Le curseur de texte Win32 (« caret ») du thread au premier plan :
-//!    présent dans les applications classiques (Bloc-notes, Office...).
-//! 2. UI Automation (l'API d'accessibilité) : l'élément qui a le focus est-il
-//!    un champ modifiable ? Nécessaire pour Chrome, Edge, Electron (Discord,
-//!    Slack), WebView2 (Teams)...
+//! Two hints, from fastest to most thorough:
+//! 1. The Win32 text caret of the foreground thread: present in classic
+//!    applications (Notepad, Office...).
+//! 2. UI Automation (the accessibility API): is the focused element an
+//!    editable field? Needed for Chrome, Edge, Electron (Discord, Slack),
+//!    WebView2 (Teams)...
 //!
-//! UI Automation interroge l'application cible : ça peut prendre quelques
-//! dizaines de ms, voire bloquer si elle ne répond plus. D'où un thread dédié :
-//! la roue s'affiche tout de suite, le verdict arrive par message.
+//! UI Automation queries the target application: it can take a few tens of
+//! ms, or even block if the application hangs. Hence a dedicated thread: the
+//! wheel shows up right away and the verdict arrives as a message.
 
 use std::{sync::mpsc, thread, time::Duration};
 
@@ -36,11 +36,11 @@ use crate::hook::WM_EMO_FOCUS;
 
 pub struct Verdict {
     pub is_text: bool,
-    /// Ce qui a été trouvé, pour le journal et `--probe`.
+    /// What was found, for the log and `--probe`.
     pub detail: String,
 }
 
-/// Thread de détection : `request(n)` → message WM_EMO_FOCUS(n, 0 ou 1).
+/// Detection thread: `request(n)` → message WM_EMO_FOCUS(n, 0 or 1).
 pub struct FocusProbe {
     tx: mpsc::Sender<usize>,
 }
@@ -54,15 +54,11 @@ impl FocusProbe {
             .spawn(move || {
                 let uia = init_uia();
                 if let Err(e) = &uia {
-                    log::warn!("UI Automation indisponible ({e}) : détection limitée.");
+                    log::warn!("UI Automation unavailable ({e}): limited detection.");
                 }
                 for request_id in rx {
                     let v = detect(uia.as_ref().ok());
-                    log::info!(
-                        "Zone de texte : {} — {}",
-                        if v.is_text { "oui" } else { "non" },
-                        v.detail
-                    );
+                    log::info!("Text field: {} — {}", if v.is_text { "yes" } else { "no" }, v.detail);
                     unsafe {
                         let _ = PostMessageW(
                             Some(HWND(hwnd as *mut _)),
@@ -73,7 +69,7 @@ impl FocusProbe {
                     }
                 }
             })
-            .expect("thread de détection");
+            .expect("focus detection thread");
         Self { tx }
     }
 
@@ -98,7 +94,7 @@ fn class_name(hwnd: HWND) -> String {
 pub fn detect(uia: Option<&IUIAutomation>) -> Verdict {
     let fg = unsafe { GetForegroundWindow() };
 
-    // 1. Curseur de texte Win32.
+    // 1. Win32 text caret.
     unsafe {
         let tid = GetWindowThreadProcessId(fg, None);
         let mut gti = GUITHREADINFO {
@@ -108,7 +104,7 @@ pub fn detect(uia: Option<&IUIAutomation>) -> Verdict {
         if tid != 0 && GetGUIThreadInfo(tid, &mut gti).is_ok() && !gti.hwndCaret.is_invalid() {
             return Verdict {
                 is_text: true,
-                detail: format!("curseur de texte Win32 ({})", class_name(gti.hwndCaret)),
+                detail: format!("Win32 text caret ({})", class_name(gti.hwndCaret)),
             };
         }
     }
@@ -117,20 +113,20 @@ pub fn detect(uia: Option<&IUIAutomation>) -> Verdict {
     let Some(uia) = uia else {
         return Verdict {
             is_text: false,
-            detail: format!("pas de curseur de texte ({})", class_name(fg)),
+            detail: format!("no text caret ({})", class_name(fg)),
         };
     };
     let first = uia_check(uia);
-    // Chromium (Chrome, Edge, Electron, WebView2 : Teams, Discord, Slack...)
-    // n'active son arbre d'accessibilité qu'à la première question : on lui
-    // laisse un instant et on redemande. Vu en vrai avec Teams : 1re réponse
-    // « ClientView », 2e réponse « Edit modifiable ».
+    // Chromium (Chrome, Edge, Electron, WebView2: Teams, Discord, Slack...)
+    // only turns on its accessibility tree when first asked: give it a moment
+    // and ask again. Seen live with Teams: first answer "ClientView", second
+    // answer "Edit editable".
     if !first.is_text {
         thread::sleep(Duration::from_millis(150));
         let second = uia_check(uia);
         return Verdict {
             is_text: second.is_text,
-            detail: format!("{} (2e essai)", second.detail),
+            detail: format!("{} (2nd try)", second.detail),
         };
     }
     first
@@ -143,7 +139,7 @@ fn uia_check(uia: &IUIAutomation) -> Verdict {
             Err(e) => {
                 return Verdict {
                     is_text: false,
-                    detail: format!("UIA : pas d'élément ({e})"),
+                    detail: format!("UIA: no element ({e})"),
                 };
             }
         };
@@ -153,7 +149,7 @@ fn uia_check(uia: &IUIAutomation) -> Verdict {
         let kind = match ct {
             EDIT => "Edit",
             DOCUMENT => "Document",
-            _ => "autre",
+            _ => "other",
         };
 
         let readonly = el
@@ -168,14 +164,14 @@ fn uia_check(uia: &IUIAutomation) -> Verdict {
         let is_text = match (ct, readonly) {
             (EDIT | DOCUMENT, Some(ro)) => !ro,
             (EDIT, None) => true,
-            // Document sans « Value » (Word, éditeurs riches) : modifiable s'il
-            // expose l'édition de texte. Une page web simple n'en fait rien.
+            // Document without "Value" (Word, rich editors): editable if it
+            // exposes text editing. A plain web page does not.
             (DOCUMENT, None) => text_edit,
             _ => false,
         };
         let ro = match readonly {
-            Some(true) => " lecture seule",
-            Some(false) => " modifiable",
+            Some(true) => " read-only",
+            Some(false) => " editable",
             None => "",
         };
         Verdict {

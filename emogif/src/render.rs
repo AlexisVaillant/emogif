@@ -1,5 +1,5 @@
-//! Dessin de la roue avec Direct2D + DirectWrite dans une image 32 bits
-//! (alpha prémultiplié), ensuite posée à l'écran par UpdateLayeredWindow.
+//! Draws the wheel with Direct2D + DirectWrite into a 32-bit image
+//! (premultiplied alpha), then put on screen with UpdateLayeredWindow.
 
 use std::{f32::consts::PI, ffi::c_void, ptr::null_mut};
 
@@ -51,32 +51,32 @@ const TEXT: D2D1_COLOR_F = rgba(1.0, 1.0, 1.0, 0.95);
 const TEXT_DIM: D2D1_COLOR_F = rgba(1.0, 1.0, 1.0, 0.62);
 const RING_BAND: D2D1_COLOR_F = rgba(0.10, 0.10, 0.14, 0.72);
 const PLACEHOLDER: D2D1_COLOR_F = rgba(0.20, 0.20, 0.27, 0.95);
-/// Mode copie (pas de zone de texte) : orange.
+/// Copy mode (no text field): orange.
 const AMBER: D2D1_COLOR_F = rgba(1.0, 0.68, 0.20, 1.0);
 
-/// Couronne de GIFs de l'émotion survolée (page courante).
+/// Ring of GIFs of the hovered emotion (current page).
 pub struct Ring<'a> {
     pub emotion: usize,
-    /// Image à afficher pour chaque GIF (None tant que pas décodée).
+    /// Image to draw for each GIF (None until decoded).
     pub slots: Vec<Option<&'a ID2D1Bitmap>>,
     pub hovered: Option<usize>,
 }
 
-/// Tout ce qu'il faut pour dessiner la roue.
+/// Everything needed to draw the wheel.
 pub struct View<'a> {
     pub emotions: &'a [Emotion],
     pub hover: Option<usize>,
     pub ring: Option<Ring<'a>>,
     pub title: String,
     pub sub: String,
-    /// Pas de zone de texte : le GIF sera copié et non collé.
+    /// No text field: the GIF will be copied, not pasted.
     pub copy_mode: bool,
 }
 
-/// Rendu logiciel (CPU) : une cible matérielle est perdue quand le pilote
-/// graphique redémarre (mise à jour, sortie de veille, bureau à distance) et
-/// la roue ne s'afficherait plus. L'image est petite et repasse de toute
-/// façon par la mémoire (`UpdateLayeredWindow`) : le CPU suffit largement.
+/// Software (CPU) rendering: a hardware target is lost when the graphics
+/// driver restarts (update, resume from sleep, remote desktop) and the wheel
+/// would no longer show. The image is small and goes through system memory
+/// anyway (`UpdateLayeredWindow`): the CPU is plenty.
 const RT_PROPS: D2D1_RENDER_TARGET_PROPERTIES = D2D1_RENDER_TARGET_PROPERTIES {
     r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
     pixelFormat: D2D1_PIXEL_FORMAT {
@@ -123,7 +123,7 @@ pub struct Renderer {
     memdc: HDC,
     dib: Option<HBITMAP>,
     bits: *mut u8,
-    /// Côté de l'image en pixels physiques.
+    /// Image side in physical pixels.
     pub px: i32,
     scale: f32,
 }
@@ -162,7 +162,7 @@ impl Renderer {
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let rt = factory.CreateDCRenderTarget(&RT_PROPS)?;
-            // ClearType ne fonctionne pas sur fond transparent.
+            // ClearType does not work on a transparent background.
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = rt.CreateSolidColorBrush(&TEXT, None)?;
 
@@ -184,8 +184,8 @@ impl Renderer {
                 px: 0,
                 scale: 1.0,
             };
-            // Une cible liée dès le départ : on peut créer des images Direct2D
-            // (miniatures) avant le premier affichage.
+            // Bind a target right away: Direct2D bitmaps (thumbnails) can then
+            // be created before the first draw.
             r.ensure_size(1.0)?;
             r.rt.BindDC(
                 r.memdc,
@@ -200,7 +200,7 @@ impl Renderer {
         }
     }
 
-    /// Adapte l'image à l'échelle de l'écran (100 %, 150 %...).
+    /// Fits the image to the display scale (100 %, 150 %...).
     pub fn ensure_size(&mut self, scale: f32) -> Result<()> {
         let px = (wheel::SIZE * scale).ceil() as i32;
         self.scale = scale;
@@ -212,7 +212,7 @@ impl Renderer {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
                     biWidth: px,
-                    biHeight: -px, // de haut en bas
+                    biHeight: -px, // top-down
                     biPlanes: 1,
                     biBitCount: 32,
                     biCompression: BI_RGB.0,
@@ -232,7 +232,7 @@ impl Renderer {
         Ok(())
     }
 
-    /// Pixels BGRA prémultipliés de la dernière image.
+    /// Premultiplied BGRA pixels of the last image.
     pub fn pixels(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(self.bits, (self.px * self.px * 4) as usize) }
     }
@@ -242,7 +242,7 @@ impl Renderer {
         &self.brush
     }
 
-    /// Part de couronne entre `a0` et `a1`, avec un écart constant en pixels.
+    /// Ring sector between `a0` and `a1`, with a constant gap in pixels.
     fn sector(&self, c: f32, r_in: f32, r_out: f32, a0: f32, a1: f32) -> Result<ID2D1PathGeometry> {
         let (go, gi) = (wheel::GAP / 2.0 / r_out, wheel::GAP / 2.0 / r_in);
         let (o0, o1, i0, i1) = (a0 + go, a1 - go, a0 + gi, a1 - gi);
@@ -298,7 +298,7 @@ impl Renderer {
         }
     }
 
-    /// Crée une image Direct2D à partir d'une image décodée.
+    /// Creates a Direct2D bitmap from a decoded frame.
     pub fn bitmap(&self, f: &Frame) -> Result<ID2D1Bitmap> {
         let props = D2D1_BITMAP_PROPERTIES {
             pixelFormat: D2D1_PIXEL_FORMAT {
@@ -321,7 +321,7 @@ impl Renderer {
         }
     }
 
-    /// Miniature carrée arrondie, image recadrée pour remplir (« cover »).
+    /// Rounded square thumbnail, image cropped to fill ("cover").
     fn thumb(&self, cx: f32, cy: f32, side: f32, bmp: Option<&ID2D1Bitmap>, hovered: bool) -> Result<()> {
         let r = rect_at(cx, cy, side, side);
         let rr = D2D1_ROUNDED_RECT {
@@ -331,7 +331,7 @@ impl Renderer {
         };
         unsafe {
             if hovered {
-                // Halo derrière la miniature survolée.
+                // Glow behind the hovered thumbnail.
                 let halo = D2D1_ROUNDED_RECT {
                     rect: rect_at(cx, cy + 2.0, side + 10.0, side + 10.0),
                     radiusX: 14.0,
@@ -385,7 +385,7 @@ impl Renderer {
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
 
-            // Ombre douce sous la roue.
+            // Soft shadow under the wheel.
             for (grow, alpha) in [(14.0, 0.35), (8.0, 0.6), (3.0, 1.0)] {
                 let r = wheel::R_OUT + grow;
                 let mut s = SHADOW;
@@ -400,14 +400,14 @@ impl Renderer {
                 );
             }
 
-            // Fond de la couronne de GIFs, sous les parts.
+            // Background of the GIF ring, under the sectors.
             if let Some(ring) = &v.ring {
                 let mid = wheel::mid_angle(n, ring.emotion);
                 let (lo, hi) = wheel::slot_range(ring.slots.len());
                 let band = self.sector(
                     c,
                     wheel::R_OUT + 6.0,
-                    wheel::RING_R + wheel::THUMB * 0.72 + 6.0, // coins des carrés compris
+                    wheel::RING_R + wheel::THUMB * 0.72 + 6.0, // square corners included
                     mid + (lo as f32 - 0.5) * wheel::SLOT,
                     mid + (hi as f32 + 0.5) * wheel::SLOT,
                 )?;
@@ -440,7 +440,7 @@ impl Renderer {
                 }
             }
 
-            // Miniatures : la survolée en dernier, par-dessus ses voisines.
+            // Thumbnails: the hovered one last, on top of its neighbors.
             if let Some(ring) = &v.ring {
                 let mid = wheel::mid_angle(n, ring.emotion);
                 let order = (0..ring.slots.len())
@@ -458,7 +458,7 @@ impl Renderer {
                 }
             }
 
-            // Centre : rappel de la sélection.
+            // Center: reminder of the selection.
             let rc = wheel::R_IN - 6.0;
             let disc = D2D1_ELLIPSE {
                 point: p(c, c),
@@ -486,8 +486,8 @@ impl Renderer {
         Ok(())
     }
 
-    /// Icône d'Emogif (😂 sur disque violet) de `px` pixels de côté, pour la
-    /// zone de notification.
+    /// Emogif icon (😂 on a violet disc), `px` pixels wide, for the
+    /// notification area.
     pub fn make_icon(&self, px: i32) -> Result<HICON> {
         unsafe {
             let dc = CreateCompatibleDC(None);
@@ -507,7 +507,7 @@ impl Renderer {
             let dib = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
             let old = SelectObject(dc, dib.into());
 
-            // Dessin sur un canevas de 32 DIP, quelle que soit la taille.
+            // Draw on a 32-DIP canvas, whatever the size.
             let rt = self.factory.CreateDCRenderTarget(&RT_PROPS)?;
             rt.BindDC(
                 dc,
@@ -542,7 +542,7 @@ impl Renderer {
             );
             rt.EndDraw(None, None)?;
 
-            // Les icônes attendent un alpha non prémultiplié.
+            // Icons expect non-premultiplied alpha.
             let pixels = std::slice::from_raw_parts_mut(bits as *mut u8, (px * px * 4) as usize);
             for p in pixels.as_chunks_mut::<4>().0 {
                 let a = p[3] as u32;
@@ -568,7 +568,7 @@ impl Renderer {
         }
     }
 
-    /// Petit message (« GIF copié... ») au centre de la fenêtre.
+    /// Small message ("GIF copied...") in the center of the window.
     pub fn draw_toast(&self, text: &str) -> Result<()> {
         let rt = &self.rt;
         let c = wheel::SIZE / 2.0;
@@ -605,7 +605,7 @@ impl Renderer {
         Ok(())
     }
 
-    /// Pose la dernière image à l'écran, coin haut-gauche en `origin`.
+    /// Puts the last image on screen, top-left corner at `origin`.
     pub fn present(&self, hwnd: HWND, origin: POINT) -> Result<()> {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,

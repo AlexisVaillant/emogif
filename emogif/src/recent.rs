@@ -1,11 +1,11 @@
-//! Dernier GIF utilisé par émotion, dans `<bibliothèque>/.emogif/recent.toml`.
-//! Relâcher directement sur une émotion colle ce GIF.
+//! Last GIF used per emotion, stored in `<library>/.emogif/recent.toml`.
+//! Releasing directly on an emotion pastes that GIF.
 
 use std::{collections::BTreeMap, fs, path::Path};
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 pub struct Recent {
-    /// nom du dossier d'émotion → nom du fichier GIF
+    /// emotion folder name → GIF file name
     #[serde(default)]
     recent: BTreeMap<String, String>,
 }
@@ -32,7 +32,7 @@ impl Recent {
         let result = fs::create_dir_all(path.parent().unwrap())
             .and_then(|_| fs::write(&path, toml::to_string(self).unwrap_or_default()));
         if let Err(e) = result {
-            log::warn!("Impossible d'enregistrer {} : {e}", path.display());
+            log::warn!("Could not save {}: {e}", path.display());
         }
     }
 }

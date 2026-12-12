@@ -1,16 +1,16 @@
-//! Emogif — prototype de collage.
+//! Emogif — paste prototype.
 //!
-//! Valide le cœur du produit : coller un GIF *animé* dans l'application qui a
-//! le focus (Discord, Slack, Teams, navigateur...).
+//! Validates the core of the product: pasting an *animated* GIF into the
+//! focused application (Discord, Slack, Teams, browser...).
 //!
-//! Méthode : le GIF est placé dans le presse-papier comme *fichier* (CF_HDROP),
-//! exactement comme un Ctrl+C dans l'Explorateur, puis on simule Ctrl+V.
-//! Le presse-papier de l'utilisateur est sauvegardé avant et restauré après.
+//! Method: the GIF is put on the clipboard as a *file* (CF_HDROP), exactly
+//! like Ctrl+C in File Explorer, then Ctrl+V is simulated. The user's
+//! clipboard is saved before and restored after.
 //!
-//! Usage : paste_spike <fichier.gif> [--delay <secondes>] [--keep]
-//!   --delay  temps laissé pour cliquer dans la zone de texte cible (défaut 3 s)
-//!   --keep   ne pas restaurer le presse-papier (pour tester un Ctrl+V manuel)
-//!   --dry    ne pas envoyer Ctrl+V (test du presse-papier seul)
+//! Usage: paste_spike <file.gif> [--delay <seconds>] [--keep] [--dry]
+//!   --delay  time left to click into the target text field (default 3 s)
+//!   --keep   do not restore the clipboard (to try a manual Ctrl+V)
+//!   --dry    do not send Ctrl+V (clipboard only test)
 
 use std::{ffi::c_void, path::PathBuf, thread, time::Duration};
 
@@ -37,9 +37,9 @@ use windows::{
 
 const CF_HDROP: u32 = 15;
 
-/// Formats dont le handle n'est pas un bloc mémoire (GDI, etc.) : on ne sait
-/// pas les copier génériquement, on les ignore (Windows resynthétise
-/// CF_BITMAP à partir de CF_DIB de toute façon).
+/// Formats whose handle is not a memory block (GDI, etc.): they cannot be
+/// copied generically, so they are skipped (Windows synthesizes CF_BITMAP
+/// from CF_DIB anyway).
 const NON_HGLOBAL_FORMATS: &[u32] = &[
     2,    // CF_BITMAP
     3,    // CF_METAFILEPICT
@@ -53,7 +53,7 @@ const NON_HGLOBAL_FORMATS: &[u32] = &[
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("Erreur : {e}");
+        eprintln!("Error: {e}");
         std::process::exit(1);
     }
 }
@@ -70,48 +70,48 @@ fn run() -> Result<(), String> {
                 delay = args
                     .next()
                     .and_then(|v| v.parse().ok())
-                    .ok_or("--delay attend un nombre de secondes")?
+                    .ok_or("--delay expects a number of seconds")?
             }
             "--keep" => keep = true,
             "--dry" => dry = true,
             _ => file = Some(PathBuf::from(a)),
         }
     }
-    let file = file.ok_or("usage : paste_spike <fichier.gif> [--delay N] [--keep]")?;
-    // `absolute` et non `canonicalize` : ce dernier ajoute le préfixe \\?\
-    // que beaucoup d'applications ne comprennent pas.
+    let file = file.ok_or("usage: paste_spike <file.gif> [--delay N] [--keep] [--dry]")?;
+    // `absolute` rather than `canonicalize`: the latter adds the \\?\ prefix,
+    // which many applications do not understand.
     let file = std::path::absolute(&file).map_err(|e| e.to_string())?;
     if !file.is_file() {
-        return Err(format!("fichier introuvable : {}", file.display()));
+        return Err(format!("file not found: {}", file.display()));
     }
 
-    println!("Clique dans la zone de texte cible... collage dans {delay} s");
+    println!("Click into the target text field... pasting in {delay} s");
     for s in (1..=delay).rev() {
         println!("  {s}");
         thread::sleep(Duration::from_secs(1));
     }
-    println!("Fenêtre cible : « {} »", foreground_title());
+    println!("Target window: \"{}\"", foreground_title());
 
     let saved = save_clipboard()?;
-    println!("Presse-papier sauvegardé ({} formats)", saved.len());
+    println!("Clipboard saved ({} formats)", saved.len());
 
     set_clipboard_file(&file)?;
     if dry {
-        println!("--dry : GIF placé dans le presse-papier, pas de Ctrl+V.");
+        println!("--dry: GIF put on the clipboard, no Ctrl+V.");
     } else {
         send_ctrl_v();
-        println!("Ctrl+V envoyé : {}", file.display());
+        println!("Ctrl+V sent: {}", file.display());
     }
 
     if keep {
-        println!("--keep : le GIF reste dans le presse-papier.");
+        println!("--keep: the GIF stays on the clipboard.");
         return Ok(());
     }
-    // L'application lit le presse-papier en réponse au Ctrl+V, de façon
-    // asynchrone : on lui laisse le temps avant de restaurer.
+    // The application reads the clipboard asynchronously in response to
+    // Ctrl+V: give it time before restoring.
     thread::sleep(Duration::from_millis(800));
     restore_clipboard(&saved)?;
-    println!("Presse-papier restauré.");
+    println!("Clipboard restored.");
     Ok(())
 }
 
@@ -124,8 +124,8 @@ fn foreground_title() -> String {
     }
 }
 
-/// Ouvre le presse-papier, en réessayant : une autre application peut le
-/// tenir brièvement ouvert.
+/// Opens the clipboard, retrying: another application may hold it open
+/// briefly.
 fn open_clipboard() -> Result<(), String> {
     for _ in 0..20 {
         if unsafe { OpenClipboard(None) }.is_ok() {
@@ -133,7 +133,7 @@ fn open_clipboard() -> Result<(), String> {
         }
         thread::sleep(Duration::from_millis(25));
     }
-    Err("impossible d'ouvrir le presse-papier".into())
+    Err("could not open the clipboard".into())
 }
 
 fn register_format(name: &str) -> u32 {
@@ -168,14 +168,14 @@ fn save_clipboard() -> Result<Vec<(u32, Vec<u8>)>, String> {
     Ok(saved)
 }
 
-/// Copie `bytes` dans un bloc mémoire global et le confie au presse-papier
-/// (qui en devient propriétaire). Le presse-papier doit être ouvert.
+/// Copies `bytes` into a global memory block and hands it to the clipboard
+/// (which takes ownership). The clipboard must be open.
 unsafe fn put(fmt: u32, bytes: &[u8]) -> Result<(), String> {
     unsafe {
         let hg = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)).map_err(|e| e.to_string())?;
         let ptr = GlobalLock(hg) as *mut u8;
         if ptr.is_null() {
-            return Err("GlobalLock a échoué".into());
+            return Err("GlobalLock failed".into());
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
         let _ = GlobalUnlock(hg);
@@ -186,14 +186,14 @@ unsafe fn put(fmt: u32, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn set_clipboard_file(file: &std::path::Path) -> Result<(), String> {
-    // Structure DROPFILES (20 octets) suivie de la liste des chemins en UTF-16,
-    // chacun terminé par un 0, la liste terminée par un 0 supplémentaire.
+    // DROPFILES structure (20 bytes) followed by the list of UTF-16 paths,
+    // each ended by a 0, the list ended by an extra 0.
     let mut data = Vec::new();
-    data.extend_from_slice(&20u32.to_le_bytes()); // pFiles : offset de la liste
+    data.extend_from_slice(&20u32.to_le_bytes()); // pFiles: offset of the list
     data.extend_from_slice(&0i32.to_le_bytes()); // pt.x
     data.extend_from_slice(&0i32.to_le_bytes()); // pt.y
     data.extend_from_slice(&0i32.to_le_bytes()); // fNC
-    data.extend_from_slice(&1i32.to_le_bytes()); // fWide : chemins en UTF-16
+    data.extend_from_slice(&1i32.to_le_bytes()); // fWide: UTF-16 paths
     for u in file.as_os_str().to_string_lossy().encode_utf16().chain([0, 0]) {
         data.extend_from_slice(&u.to_le_bytes());
     }
@@ -208,7 +208,7 @@ fn set_clipboard_file(file: &std::path::Path) -> Result<(), String> {
         (|| {
             put(CF_HDROP, &data)?;
             put(drop_effect, &1u32.to_le_bytes())?; // DROPEFFECT_COPY
-            // Ne pas polluer l'historique Win+V ni le presse-papier cloud.
+            // Keep it out of the Win+V history and the cloud clipboard.
             put(no_history, &0u32.to_le_bytes())?;
             put(no_cloud, &0u32.to_le_bytes())
         })()
@@ -225,7 +225,7 @@ fn restore_clipboard(saved: &[(u32, Vec<u8>)]) -> Result<(), String> {
         let _ = EmptyClipboard();
         for (fmt, bytes) in saved {
             if let Err(e) = put(*fmt, bytes) {
-                eprintln!("  (format {fmt} non restauré : {e})");
+                eprintln!("  (format {fmt} not restored: {e})");
             }
         }
         let _ = CloseClipboard();

@@ -1,21 +1,24 @@
-// Version finale : application de fond, sans fenêtre de console.
+// Release build: background application, no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Emogif — une roue de GIFs aussi rapide que des emojis.
+//! Emogif — a GIF wheel as fast as emojis.
 //!
-//! Application de fond (pas de fenêtre de console en version finale) ; lancée
-//! depuis un terminal, elle y écrit quand même son journal.
+//! Background application (no console window in release builds); started
+//! from a terminal, it still writes its log there.
 //!
-//! emogif [--library <dossier>]
+//! ```text
+//! emogif [--library <folder>]
 //!        [--snapshot <image.bmp> [--hover E] [--gif G] [--page P] [--scale S]
 //!                                [--copy-mode] [--toast]]
+//!        [--probe [N]]
 //!
-//! --library   bibliothèque à utiliser (défaut : %USERPROFILE%\Emogif)
-//! --snapshot  dessine la roue dans un fichier BMP et quitte (pour le
-//!             développement : vérifier le rendu sans l'afficher)
-//! --probe [N] affiche chaque seconde, pendant N s (défaut 20), si le
-//!             curseur est dans une zone de texte : clique dans tes
-//!             applications pour vérifier la détection
+//! --library   library to use (default: %USERPROFILE%\Emogif)
+//! --snapshot  draws the wheel into a BMP file and exits (for development:
+//!             check the rendering without showing it)
+//! --probe [N] prints every second, for N s (default 20), whether the caret
+//!             is in a text field: click around in your applications to
+//!             check the detection
+//! ```
 
 mod config;
 mod decoder;
@@ -58,13 +61,13 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 }
 
 fn main() {
-    // Coordonnées en pixels physiques, roue nette sur les écrans à 150 %.
+    // Coordinates in physical pixels: a sharp wheel on 150 % displays.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        // Lancée depuis un terminal : on y écrit le journal.
+        // Started from a terminal: write the log there.
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
-    // Langue de Windows en attendant la configuration (messages d'erreur).
+    // Windows language until the configuration is read (error messages).
     lang::set(lang::Language::Auto);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = arg(&args, "--library")
@@ -76,7 +79,7 @@ fn main() {
     };
     logging::init(&root);
     if first_run {
-        log::info!("Bibliothèque créée : {}", root.display());
+        log::info!("Library created: {}", root.display());
     }
     let cfg = config::load(&root);
     lang::set(cfg.language);
@@ -84,11 +87,11 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--probe") {
         let secs = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(20u64);
         let uia = focus::init_uia()
-            .map_err(|e| eprintln!("UI Automation indisponible : {e}"))
+            .map_err(|e| eprintln!("UI Automation unavailable: {e}"))
             .ok();
         for _ in 0..secs {
             let v = focus::detect(uia.as_ref());
-            println!("{} — {}", if v.is_text { "TEXTE    " } else { "pas texte" }, v.detail);
+            println!("{} — {}", if v.is_text { "TEXT    " } else { "not text" }, v.detail);
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         return;
@@ -99,14 +102,14 @@ fn main() {
         let scale = arg(&args, "--scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let sel = (num("--hover"), num("--gif"), num("--page").unwrap_or(0));
         if let Err(e) = snapshot(&root, Path::new(&out), sel, scale) {
-            eprintln!("Snapshot impossible : {e}");
+            eprintln!("Snapshot failed: {e}");
             std::process::exit(1);
         }
         return;
     }
 
-    // Une seule instance : sinon, deux roues s'ouvriraient l'une sur l'autre
-    // (par ex. lancement au démarrage + lancement à la main).
+    // A single instance: otherwise two wheels would open on top of each other
+    // (e.g. started with Windows + started by hand).
     unsafe {
         let _instance = CreateMutexW(None, true, w!("Local\\Emogif.Instance"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -117,16 +120,12 @@ fn main() {
             MessageBoxW(None, &HSTRING::from(text), w!("Emogif"), MB_OK | MB_ICONINFORMATION);
             return;
         }
-        // Le mutex vit jusqu'à la fin du processus.
+        // The mutex lives until the process ends.
         std::mem::forget(_instance);
     }
 
     let emotions = library::load(&root);
-    log::info!(
-        "Emogif {} — bibliothèque : {}",
-        env!("CARGO_PKG_VERSION"),
-        root.display()
-    );
+    log::info!("Emogif {} — library: {}", env!("CARGO_PKG_VERSION"), root.display());
     for e in &emotions {
         log::info!(
             "  {} {:<12} {} GIF(s)",
@@ -135,14 +134,14 @@ fn main() {
             e.gifs.len()
         );
     }
-    log::info!("Déclencheur : {}", cfg.trigger_text);
+    log::info!("Trigger: {}", cfg.trigger_text);
 
     if let Err(e) = overlay::run(root, cfg) {
         logging::fatal(&e.message());
     }
 }
 
-/// Dessine la roue et l'écrit en BMP 24 bits sur fond gris.
+/// Draws the wheel and writes it as a 24-bit BMP over a gray background.
 fn snapshot(
     root: &Path,
     out: &Path,
@@ -152,7 +151,7 @@ fn snapshot(
     let emotions = library::load(root);
     let mut r = render::Renderer::new().map_err(|e| e.to_string())?;
     r.ensure_size(scale).map_err(|e| e.to_string())?;
-    // Miniatures décodées tout de suite (pas de thread ici).
+    // Thumbnails decoded right away (no thread here).
     let mut thumbs = std::collections::HashMap::new();
     if let Some(e) = hover.and_then(|e| emotions.get(e)) {
         for p in e.page(page) {
@@ -178,7 +177,7 @@ fn snapshot(
     bmp.extend_from_slice(&54u32.to_le_bytes());
     bmp.extend_from_slice(&40u32.to_le_bytes());
     bmp.extend_from_slice(&(n as i32).to_le_bytes());
-    bmp.extend_from_slice(&(n as i32).to_le_bytes()); // de bas en haut
+    bmp.extend_from_slice(&(n as i32).to_le_bytes()); // bottom-up
     bmp.extend_from_slice(&1u16.to_le_bytes());
     bmp.extend_from_slice(&24u16.to_le_bytes());
     bmp.extend_from_slice(&[0u8; 24]);
@@ -189,7 +188,7 @@ fn snapshot(
             let i = (y * n + x) * 4;
             let a = px[i + 3] as u32;
             for c in 0..3 {
-                // Composition d'un pixel prémultiplié sur le fond.
+                // Composite a premultiplied pixel over the background.
                 bmp.push((px[i + c] as u32 + bg[c] * (255 - a) / 255).min(255) as u8);
             }
         }

@@ -1,10 +1,10 @@
-//! Journal et filet de sécurité.
+//! Logging and safety net.
 //!
-//! En version finale, Emogif n'a pas de console : sans journal, une panne
-//! serait invisible. Le journal va dans `<bibliothèque>/.emogif/emogif.log`
-//! (et dans le terminal quand Emogif y est lancé). Une panique non rattrapée
-//! y est écrite, puis un message prévient l'utilisateur et Emogif s'arrête
-//! proprement plutôt que de continuer à moitié (par ex. sans ses hooks).
+//! Release builds have no console: without a log, a failure would be
+//! invisible. The log goes to `<library>/.emogif/emogif.log` (and to the
+//! terminal when Emogif is started from one). An uncaught panic is written
+//! there, then a message box tells the user and Emogif exits cleanly rather
+//! than keep running half-broken (e.g. without its hooks).
 
 use std::{
     backtrace::{Backtrace, BacktraceStatus},
@@ -27,7 +27,7 @@ use windows::{
 
 use crate::lang::tr;
 
-/// Au-delà, le journal est renommé en `emogif.old.log` au lancement suivant.
+/// Beyond this size, the log is renamed to `emogif.old.log` on the next launch.
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
 
 struct Logger {
@@ -38,8 +38,8 @@ static LOGGER: Logger = Logger { file: Mutex::new(None) };
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 thread_local! {
-    /// Une panique sur ce thread sera rattrapée (`catch_panic`) : on la note
-    /// sans arrêter Emogif.
+    /// A panic on this thread will be caught (`catch_panic`): log it without
+    /// stopping Emogif.
     static CATCHING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -53,7 +53,7 @@ impl Log for Logger {
             return;
         }
         let line = format!("{} {:<5} {}\n", timestamp(), record.level(), record.args());
-        // Sans console, l'écriture est ignorée par la bibliothèque standard.
+        // Without a console, the standard library silently ignores the write.
         let _ = std::io::stderr().write_all(line.as_bytes());
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(f) = file.as_mut() {
@@ -77,8 +77,8 @@ fn timestamp() -> String {
     )
 }
 
-/// Ouvre le journal de la bibliothèque `root` et installe le filet pour les
-/// paniques. À appeler une fois la bibliothèque créée.
+/// Opens the log of library `root` and installs the panic safety net. Call
+/// it once the library exists.
 pub fn init(root: &Path) {
     let dir = root.join(".emogif");
     let path = dir.join("emogif.log");
@@ -94,7 +94,7 @@ pub fn init(root: &Path) {
             let _ = LOG_PATH.set(path);
         }
         Err(e) => {
-            let _ = writeln!(std::io::stderr(), "Journal {} indisponible : {e}", path.display());
+            let _ = writeln!(std::io::stderr(), "Log file {} unavailable: {e}", path.display());
         }
     }
     if log::set_logger(&LOGGER).is_ok() {
@@ -115,23 +115,22 @@ fn on_panic(info: &std::panic::PanicHookInfo) {
     let at = info.location().map(|l| l.to_string()).unwrap_or_default();
 
     if CATCHING.get() {
-        log::warn!("Panique rattrapée (thread {name}) : {msg} ({at})");
+        log::warn!("Caught panic (thread {name}): {msg} ({at})");
         return;
     }
     let trace = Backtrace::capture();
     if trace.status() == BacktraceStatus::Captured {
-        log::error!("PANIQUE (thread {name}) : {msg} ({at})\n{trace}");
+        log::error!("PANIC (thread {name}): {msg} ({at})\n{trace}");
     } else {
-        log::error!("PANIQUE (thread {name}) : {msg} ({at})");
+        log::error!("PANIC (thread {name}): {msg} ({at})");
     }
     fatal(&tr(format!("internal error: {msg}"), format!("erreur interne : {msg}")));
 }
 
-/// Erreur dont Emogif ne peut pas se remettre : journal, message à
-/// l'utilisateur (une application de fond n'a pas d'autre moyen de le
-/// prévenir), puis arrêt.
+/// Error Emogif cannot recover from: log it, tell the user (a background app
+/// has no other way to do so), then exit.
 pub fn fatal(msg: &str) -> ! {
-    log::error!("Arrêt : {msg}");
+    log::error!("Exiting: {msg}");
     log::logger().flush();
     let details = LOG_PATH.get().map(|p| p.display().to_string()).unwrap_or_default();
     let text = tr(
@@ -144,8 +143,8 @@ pub fn fatal(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Exécute `f` en rattrapant une éventuelle panique (`None`), notée au
-/// journal sans arrêter Emogif.
+/// Runs `f`, catching a possible panic (`None`), which is logged without
+/// stopping Emogif.
 pub fn catch_panic<T>(f: impl FnOnce() -> T + UnwindSafe) -> Option<T> {
     let was = CATCHING.replace(true);
     let result = std::panic::catch_unwind(f);
@@ -160,7 +159,7 @@ mod tests {
     #[test]
     fn catches_panics_and_restores_the_flag() {
         assert_eq!(catch_panic(|| 7), Some(7));
-        assert_eq!(catch_panic(|| -> i32 { panic!("panique de test") }), None);
+        assert_eq!(catch_panic(|| -> i32 { panic!("test panic") }), None);
         assert!(!CATCHING.get());
     }
 }

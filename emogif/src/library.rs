@@ -1,17 +1,17 @@
-//! Lecture de la bibliothèque : un dossier par émotion, des GIFs dedans.
+//! Reads the library: one folder per emotion, with GIFs inside.
 //!
-//! Nom de dossier : `[N_]<emoji> <libellé>`, par ex. `1_😂 Rire`.
-//! Le préfixe numérique (facultatif) fixe l'ordre et n'est pas affiché.
+//! Folder name: `[N_]<emoji> <label>`, e.g. `1_😂 Laugh`.
+//! The numeric prefix (optional) sets the order and is not displayed.
 
 use std::{fs, path::Path, path::PathBuf};
 
 pub const MAX_EMOTIONS: usize = 8;
-/// GIFs par page de la couronne ; la molette change de page.
+/// GIFs per page of the ring; the mouse wheel changes page.
 pub const PAGE_SIZE: usize = 8;
 
 #[derive(Clone, Debug)]
 pub struct Emotion {
-    /// Nom du dossier, clé stable (dernier GIF utilisé...).
+    /// Folder name, used as a stable key (last used GIF...).
     pub dir_name: String,
     pub emoji: Option<String>,
     pub label: String,
@@ -52,12 +52,12 @@ pub fn load(root: &Path) -> Vec<Emotion> {
             Some((order, rest.to_lowercase(), e.path()))
         })
         .collect();
-    // Dossiers numérotés d'abord (par numéro), puis les autres par nom.
+    // Numbered folders first (by number), then the others by name.
     dirs.sort_by(|a, b| (a.0.unwrap_or(u32::MAX), &a.1).cmp(&(b.0.unwrap_or(u32::MAX), &b.1)));
 
     if dirs.len() > MAX_EMOTIONS {
         log::warn!(
-            "{} émotions trouvées : seules les {MAX_EMOTIONS} premières sont affichées pour l'instant.",
+            "{} emotions found: only the first {MAX_EMOTIONS} are shown for now.",
             dirs.len()
         );
         dirs.truncate(MAX_EMOTIONS);
@@ -77,7 +77,7 @@ pub fn load(root: &Path) -> Vec<Emotion> {
         .collect()
 }
 
-/// `"12_😂 Rire"` → `(Some(12), "😂 Rire")`
+/// `"12_😂 Laugh"` → `(Some(12), "😂 Laugh")`
 fn split_order(name: &str) -> (Option<u32>, &str) {
     let digits = name.chars().take_while(|c| c.is_ascii_digit()).count();
     if digits > 0 {
@@ -89,7 +89,7 @@ fn split_order(name: &str) -> (Option<u32>, &str) {
     (None, name)
 }
 
-/// `"😂 Rire"` → `(Some("😂"), "Rire")` ; `"Rire"` → `(None, "Rire")`
+/// `"😂 Laugh"` → `(Some("😂"), "Laugh")`; `"Laugh"` → `(None, "Laugh")`
 fn parse_name(name: &str) -> (Option<String>, String) {
     let name = name.trim();
     let is_symbol = |s: &str| !s.is_empty() && s.chars().all(|c| !c.is_alphanumeric());
@@ -118,8 +118,7 @@ fn list_gifs(dir: &Path) -> Vec<PathBuf> {
     gifs
 }
 
-/// Clé de tri « naturel » : `rire 2` avant `rire 10`, sans tenir compte de
-/// la casse.
+/// "Natural" sort key: `laugh 2` before `laugh 10`, case-insensitive.
 fn natural_key(name: &str) -> Vec<(u8, u64, String)> {
     let mut key = Vec::new();
     let mut chars = name.chars().peekable();
@@ -145,19 +144,19 @@ mod tests {
 
     #[test]
     fn parses_folder_names() {
-        assert_eq!(split_order("1_😂 Rire"), (Some(1), "😂 Rire"));
-        assert_eq!(split_order("Rire"), (None, "Rire"));
-        assert_eq!(split_order("2024 souvenirs"), (Some(2024), "souvenirs"));
-        assert_eq!(parse_name("😂 Rire"), (Some("😂".into()), "Rire".into()));
+        assert_eq!(split_order("1_😂 Laugh"), (Some(1), "😂 Laugh"));
+        assert_eq!(split_order("Laugh"), (None, "Laugh"));
+        assert_eq!(split_order("2024 memories"), (Some(2024), "memories"));
+        assert_eq!(parse_name("😂 Laugh"), (Some("😂".into()), "Laugh".into()));
         assert_eq!(parse_name("👍🏽 OK top"), (Some("👍🏽".into()), "OK top".into()));
-        assert_eq!(parse_name("Rire fort"), (None, "Rire fort".into()));
+        assert_eq!(parse_name("Laugh hard"), (None, "Laugh hard".into()));
         assert_eq!(parse_name("🔥"), (Some("🔥".into()), String::new()));
     }
 
     #[test]
     fn sorts_naturally() {
-        let mut v = vec!["rire 10", "Rire 2", "demo-2", "demo", "a"];
+        let mut v = vec!["laugh 10", "Laugh 2", "demo-2", "demo", "a"];
         v.sort_by_key(|s| natural_key(s));
-        assert_eq!(v, ["a", "demo", "demo-2", "Rire 2", "rire 10"]);
+        assert_eq!(v, ["a", "demo", "demo-2", "Laugh 2", "laugh 10"]);
     }
 }

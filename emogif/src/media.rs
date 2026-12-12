@@ -1,32 +1,32 @@
-//! Décodage des GIFs en images prêtes à afficher (BGRA prémultiplié,
-//! réduites pour la roue).
+//! Decodes GIFs into images ready to draw (premultiplied BGRA, scaled down
+//! for the wheel).
 //!
-//! Les GIFs optimisés ne stockent que la zone qui change d'une image à
-//! l'autre : on recompose chaque image complète sur un canevas en respectant
-//! la méthode d'effacement (« disposal ») de chaque image.
+//! Optimized GIFs only store the area that changes from one frame to the
+//! next: each full frame is rebuilt on a canvas, following each frame's
+//! disposal method.
 
 use std::{fs::File, io::BufReader, path::Path};
 
 use gif::{ColorOutput, DecodeOptions, DisposalMethod};
 
-/// Côté maximal des images décodées, en pixels : assez pour une miniature
-/// agrandie sur un écran à 150 %, sans exploser la mémoire.
+/// Maximum side of decoded images, in pixels: enough for a zoomed thumbnail
+/// on a 150 % display, without blowing up memory.
 pub const MAX_SIDE: u32 = 192;
-/// Garde-fou mémoire pour les très longs GIFs.
+/// Memory guard for very long GIFs.
 const MAX_FRAMES: usize = 400;
-/// Garde-fou mémoire pour les GIFs géants ou corrompus : l'en-tête peut
-/// annoncer jusqu'à 65535 × 65535 pixels (17 Go de canevas).
+/// Memory guard for huge or corrupt GIFs: the header can claim up to
+/// 65535 × 65535 pixels (a 17 GB canvas).
 const MAX_CANVAS_PX: usize = 4096 * 4096;
 
 pub struct Frame {
     pub w: u32,
     pub h: u32,
-    /// BGRA, alpha prémultiplié, `w * h * 4` octets.
+    /// BGRA, premultiplied alpha, `w * h * 4` bytes.
     pub bgra: Vec<u8>,
     pub delay_ms: u32,
 }
 
-/// Décode la première image seulement (`first_only`) ou toute l'animation.
+/// Decodes the first frame only (`first_only`) or the whole animation.
 pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut opts = DecodeOptions::new();
@@ -34,10 +34,10 @@ pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>
     let mut dec = opts.read_info(BufReader::new(file)).map_err(|e| e.to_string())?;
     let (w, h) = (dec.width() as usize, dec.height() as usize);
     if w == 0 || h == 0 {
-        return Err("GIF vide".into());
+        return Err("empty GIF".into());
     }
     if w * h > MAX_CANVAS_PX {
-        return Err(format!("GIF trop grand ({w} × {h})"));
+        return Err(format!("GIF too large ({w} × {h})"));
     }
 
     let mut canvas = vec![0u8; w * h * 4];
@@ -50,15 +50,15 @@ pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>
             for x in 0..fw.min(w.saturating_sub(fl)) {
                 let s = (y * fw + x) * 4;
                 if f.buffer[s + 3] == 0 {
-                    continue; // pixel transparent : on garde le canevas
+                    continue; // transparent pixel: keep the canvas
                 }
                 let d = ((ft + y) * w + fl + x) * 4;
                 canvas[d..d + 4].copy_from_slice(&f.buffer[s..s + 4]);
             }
         }
 
-        // Délai en centièmes ; 0 ou 1 = « au plus vite », que les navigateurs
-        // affichent à 100 ms.
+        // Delay in hundredths of a second; 0 or 1 means "as fast as
+        // possible", which browsers show at 100 ms.
         let delay_ms = if f.delay < 2 { 100 } else { f.delay as u32 * 10 };
         frames.push(shrink(&canvas, w, h, max_side, delay_ms));
         if first_only || frames.len() >= MAX_FRAMES {
@@ -67,8 +67,8 @@ pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>
 
         match f.dispose {
             DisposalMethod::Background => {
-                // Une image peut déborder du canevas, voire être placée
-                // entièrement hors de lui (fichier mal formé) : on borne.
+                // A frame can overflow the canvas, or even lie entirely
+                // outside it (malformed file): clamp to the canvas.
                 let (x0, x1) = (fl.min(w), (fl + fw).min(w));
                 for y in ft.min(h)..(ft + fh).min(h) {
                     canvas[(y * w + x0) * 4..(y * w + x1) * 4].fill(0);
@@ -83,12 +83,12 @@ pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>
         }
     }
     if frames.is_empty() {
-        return Err("aucune image".into());
+        return Err("no frames".into());
     }
     Ok(frames)
 }
 
-/// Réduit (moyenne par blocs) et convertit RGBA → BGRA prémultiplié.
+/// Scales down (box average) and converts RGBA → premultiplied BGRA.
 fn shrink(rgba: &[u8], w: usize, h: usize, max_side: u32, delay_ms: u32) -> Frame {
     let s = (max_side as f32 / w.max(h) as f32).min(1.0);
     let nw = ((w as f32 * s).round() as usize).max(1);
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn shrinks_and_premultiplies() {
-        // 2x2 : rouge opaque, rouge à moitié transparent, 2 transparents.
+        // 2x2: opaque red, half-transparent red, 2 transparent.
         let rgba = [255, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0];
         let f = shrink(&rgba, 2, 2, 192, 50);
         assert_eq!((f.w, f.h), (2, 2));
@@ -142,8 +142,8 @@ mod tests {
         assert_eq!(f.bgra[3], 95); // (255 + 128) / 4
     }
 
-    /// Écrit un GIF de test : canevas `w × h`, une image 2 × 2 opaque par
-    /// position `(left, top)` donnée.
+    /// Writes a test GIF: a `w × h` canvas, one opaque 2 × 2 frame per given
+    /// `(left, top)` position.
     fn write_gif(name: &str, w: u16, h: u16, frames: &[(u16, u16)], dispose: DisposalMethod) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("emogif-test-{}-{name}.gif", std::process::id()));
         let file = File::create(&path).unwrap();
@@ -165,8 +165,8 @@ mod tests {
 
     #[test]
     fn tolerates_frames_outside_the_canvas() {
-        // Fichier mal formé : images placées au-delà du canevas 4 × 4, qui
-        // faisaient paniquer l'effacement « Background ».
+        // Malformed file: frames placed beyond the 4 × 4 canvas, which used
+        // to make the "Background" disposal panic.
         for dispose in [
             DisposalMethod::Background,
             DisposalMethod::Previous,
@@ -181,8 +181,8 @@ mod tests {
 
     #[test]
     fn background_disposal_clears_only_the_frame() {
-        // Image 1 en (0, 0), effacée ; image 2 en (2, 2) : à la fin, seul le
-        // coin bas-droit est rouge.
+        // Frame 1 at (0, 0), disposed; frame 2 at (2, 2): in the end, only
+        // the bottom-right corner is red.
         let path = write_gif("clear", 4, 4, &[(0, 0), (2, 2)], DisposalMethod::Background);
         let frames = decode(&path, MAX_SIDE, false).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -196,6 +196,6 @@ mod tests {
         let path = write_gif("huge", 65535, 65535, &[(0, 0)], DisposalMethod::Keep);
         let result = decode(&path, MAX_SIDE, true);
         let _ = std::fs::remove_file(&path);
-        assert!(result.is_err_and(|e| e.contains("trop grand")));
+        assert!(result.is_err_and(|e| e.contains("too large")));
     }
 }

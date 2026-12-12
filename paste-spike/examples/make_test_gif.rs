@@ -1,4 +1,4 @@
-//! Génère assets/test.gif : un GIF animé de test (une balle qui tourne).
+//! Generates assets/test.gif: an animated test GIF (a spinning ball).
 //! cargo run --example make_test_gif
 
 use gif::{Encoder, Frame, Repeat};
@@ -21,15 +21,15 @@ fn main() {
             for x in 0..W {
                 let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
                 if d < 22.0 {
-                    rgba.extend_from_slice(&[255, 200, 40, 255]); // balle jaune
+                    rgba.extend_from_slice(&[255, 200, 40, 255]); // yellow ball
                 } else {
-                    rgba.extend_from_slice(&[40, 40, 90, 255]); // fond bleu nuit
+                    rgba.extend_from_slice(&[40, 40, 90, 255]); // midnight blue background
                 }
             }
         }
         let mut frame = Frame::from_rgba_speed(W, H, &mut rgba, 10);
-        frame.delay = 4; // en centièmes de seconde
+        frame.delay = 4; // in hundredths of a second
         enc.write_frame(&frame).unwrap();
     }
-    println!("assets/test.gif créé");
+    println!("assets/test.gif created");
 }

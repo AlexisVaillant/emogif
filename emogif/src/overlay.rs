@@ -1,23 +1,23 @@
-//! Fenêtre de la roue et machine à états.
+//! Wheel window and state machine.
 //!
-//! La fenêtre est transparente, toujours au premier plan et ne prend JAMAIS
-//! le focus (WS_EX_NOACTIVATE) : l'application cible garde la zone de texte
-//! active, et le Ctrl+V simulé y arrive.
+//! The window is transparent, always on top and NEVER takes the focus
+//! (WS_EX_NOACTIVATE): the target application keeps its text field active,
+//! and the simulated Ctrl+V lands there.
 //!
-//! Geste : maintenir le déclencheur, viser une émotion (sa couronne de GIFs
-//! apparaît), continuer vers l'extérieur pour viser un GIF, relâcher.
-//! - Relâcher sur un GIF : colle ce GIF.
-//! - Relâcher sur une émotion : colle son dernier GIF utilisé.
-//! - Revenir vers l'intérieur : on rechoisit l'émotion.
-//! - Molette : page suivante/précédente de GIFs (8 par page).
-//! - Appui bref sans viser : la roue reste ouverte, on choisit au clic ;
-//!   clic au centre, clic droit ou Échap = annuler.
-//! - Touches 1 à 8 : GIF n de l'émotion survolée, sinon émotion n.
+//! Gesture: hold the trigger, point at an emotion (its ring of GIFs shows
+//! up), keep moving outwards to point at a GIF, release.
+//! - Release on a GIF: pastes that GIF.
+//! - Release on an emotion: pastes its last used GIF.
+//! - Move back inwards: pick the emotion again.
+//! - Mouse wheel: next/previous page of GIFs (8 per page).
+//! - Short press without pointing: the wheel stays open, pick with a click;
+//!   click in the center, right click or Esc = cancel.
+//! - Keys 1 to 8: GIF n of the hovered emotion, otherwise emotion n.
 //!
-//! Zone de texte : vérifiée à chaque ouverture, en parallèle (focus.rs).
-//! Hors zone de texte, selon `outside_text` : le GIF est copié (centre de
-//! la roue en orange), ou la roue ne s'ouvre pas et le bouton est rendu à
-//! l'application (« passthrough »).
+//! Text field: checked on every opening, in parallel (focus.rs). Outside a
+//! text field, depending on `outside_text`: the GIF is copied (wheel center
+//! turns orange), or the wheel does not open and the button is handed back
+//! to the application ("passthrough").
 
 use std::{
     cell::RefCell,
@@ -69,42 +69,42 @@ use crate::{
     wheel,
 };
 
-/// Un appui plus court que ça, sans rien viser, laisse la roue ouverte.
+/// A press shorter than this, without pointing at anything, keeps the wheel open.
 const TAP: Duration = Duration::from_millis(300);
 const ANIM_TIMER: usize = 1;
 const TOAST_TIMER: usize = 2;
 const FOCUS_TIMER: usize = 3;
-/// Mode passthrough : attente max du verdict avant d'ouvrir ou de rendre
-/// le bouton.
+/// Passthrough mode: longest wait for the verdict before opening or handing
+/// the button back.
 const PROBE_WAIT_MS: u32 = 400;
-/// Un GIF choisi avant le verdict attend au plus ça, puis il est copié.
+/// A GIF picked before the verdict waits at most this long, then it is copied.
 const COMMIT_WAIT_MS: u32 = 500;
 const TOAST_MS: u32 = 1800;
 const CONFIG_TIMER: usize = 4;
-/// Vérification de emogif.toml (une simple date de modification).
+/// emogif.toml check (just its modification time).
 const CONFIG_CHECK_MS: u32 = 2000;
 
 const ID_OPEN_FOLDER: u32 = 1;
 const ID_EDIT_CONFIG: u32 = 2;
 const ID_STARTUP: u32 = 3;
 const ID_QUIT: u32 = 4;
-/// + index de l'émotion.
+/// + emotion index.
 const ID_ADD_TO: u32 = 100;
 
-/// Résultat d'un ajout de GIF : (émotion, fichier) ou message d'erreur.
+/// Result of a GIF import: (emotion, file) or an error message.
 type Added = std::result::Result<(String, String), String>;
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum State {
     Closed,
-    /// Mode passthrough : déclencheur enfoncé, verdict attendu avant
-    /// d'afficher quoi que ce soit.
+    /// Passthrough mode: trigger down, waiting for the verdict before showing
+    /// anything.
     Probing {
         released: bool,
     },
     Held,
     Sticky,
-    /// Pas de zone de texte : le bouton a été rendu à l'application.
+    /// No text field: the button was handed back to the application.
     Passthrough,
 }
 
@@ -115,7 +115,7 @@ enum Focus {
     NotText,
 }
 
-/// Animation du GIF survolé.
+/// Animation of the hovered GIF.
 struct Anim {
     path: PathBuf,
     frames: Vec<(ID2D1Bitmap, u32)>,
@@ -128,7 +128,7 @@ struct App {
     root: PathBuf,
     trigger_text: String,
     config_mtime: Option<SystemTime>,
-    /// Contenu du presse-papier au moment où le menu a été ouvert.
+    /// Clipboard content when the menu was opened.
     menu_source: Option<Source>,
     added: Arc<Mutex<Vec<Added>>>,
     keyboard_trigger: bool,
@@ -137,7 +137,7 @@ struct App {
     probe: FocusProbe,
     focus_gen: usize,
     focus: Focus,
-    /// GIF choisi avant que le verdict « zone de texte » soit connu.
+    /// GIF picked before the "text field" verdict is known.
     pending_commit: Option<PathBuf>,
     emotions: Vec<Emotion>,
     renderer: Renderer,
@@ -151,9 +151,9 @@ struct App {
     center: POINT,
     origin: POINT,
     scale: f32,
-    /// Émotion survolée (ou active pendant qu'on vise ses GIFs).
+    /// Hovered emotion (or the active one while pointing at its GIFs).
     hover: Option<usize>,
-    /// GIF visé dans la page courante de `hover`.
+    /// GIF pointed at in the current page of `hover`.
     gif_hover: Option<usize>,
     pages: HashMap<usize, usize>,
     cursor_before: POINT,
@@ -229,14 +229,14 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
             cursor_before: POINT::default(),
             opened_at: Instant::now(),
         };
-        // Miniatures préparées dès le démarrage : la 1re ouverture est fluide.
+        // Thumbnails prepared at startup: the first opening is smooth.
         app.prefetch_thumbs();
         APP.with(|a| *a.borrow_mut() = Some(app));
 
         hook::OVERLAY.store(hwnd.0 as isize, SeqCst);
         if let Err(e) = hook::start(trigger) {
-            // Sans hooks, la roue ne s'ouvrirait jamais : on s'arrête et
-            // l'appelant prévient l'utilisateur.
+            // Without hooks the wheel would never open: stop, and the caller
+            // tells the user.
             APP.with(|a| {
                 if let Some(app) = a.borrow_mut().as_mut() {
                     app.tray.remove();
@@ -257,8 +257,8 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if (WM_EMO_OPEN..=WM_EMO_FOCUS).contains(&msg) || msg == WM_TIMER {
-        // try_borrow : pendant le menu de l'icône (boucle modale), l'état est
-        // déjà emprunté ; on ignore alors ces messages.
+        // try_borrow: while state is already borrowed (re-entrant call from a
+        // modal loop), these messages are ignored.
         APP.with(|a| {
             if let Ok(mut app) = a.try_borrow_mut()
                 && let Some(app) = app.as_mut()
@@ -271,7 +271,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
-/// Messages de l'icône de la zone de notification.
+/// Messages of the notification area icon.
 unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let with_app = |f: &mut dyn FnMut(&mut App)| {
         APP.with(|a| {
@@ -284,7 +284,7 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     };
     match msg {
         WM_EMO_TRAY if matches!(lp.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) => {
-            // Le menu est une boucle modale : on n'y garde pas l'état emprunté.
+            // The menu is a modal loop: do not keep the state borrowed during it.
             let mut items = Vec::new();
             with_app(&mut |app| items = app.menu_items());
             if let Some(id) = Tray::menu_at(hwnd, &items) {
@@ -313,13 +313,13 @@ fn config_mtime(root: &Path) -> Option<SystemTime> {
         .ok()
 }
 
-/// Message affiché quand le GIF est copié au lieu d'être collé.
+/// Message shown when the GIF is copied instead of pasted.
 pub fn copied_toast() -> &'static str {
     tr("📋  GIF copied — Ctrl+V to paste", "📋  GIF copié — Ctrl+V pour coller")
 }
 
-/// Texte du centre et couronne à partir de l'état de sélection. Partagé
-/// avec le mode `--snapshot`.
+/// Center text and ring from the selection state. Shared with the
+/// `--snapshot` mode.
 pub fn build_view<'a>(
     emotions: &'a [Emotion],
     hover: Option<usize>,
@@ -393,7 +393,7 @@ impl App {
                 }
             }
             (WM_EMO_OPEN, State::Closed) => self.begin(),
-            (WM_EMO_OPEN, State::Sticky) => self.close(), // 2e appui = fermer
+            (WM_EMO_OPEN, State::Sticky) => self.close(), // second press = close
             (WM_EMO_RELEASE, State::Probing { .. }) => self.state = State::Probing { released: true },
             (WM_EMO_RELEASE, State::Passthrough) => {
                 self.replay_trigger(false);
@@ -435,7 +435,7 @@ impl App {
         self.page_items(e).get(g).cloned()
     }
 
-    // ---- Décodage ----------------------------------------------------------
+    // ---- Decoding ----------------------------------------------------------
 
     fn request_thumbs(&mut self, e: usize) {
         let wanted: Vec<PathBuf> = self
@@ -458,7 +458,7 @@ impl App {
         }
     }
 
-    /// Lance (ou arrête) l'animation du GIF survolé.
+    /// Starts (or stops) the animation of the hovered GIF.
     fn request_anim(&mut self) {
         let target = self.hovered_gif();
         if self.anim.as_ref().map(|a| &a.path) == target.as_ref() {
@@ -486,7 +486,7 @@ impl App {
                         changed = true;
                     }
                     Err(e) => {
-                        log::warn!("GIF illisible {} : {e}", d.path.display());
+                        log::warn!("Unreadable GIF {}: {e}", d.path.display());
                         self.thumbs_failed.insert(d.path);
                     }
                 }
@@ -528,7 +528,7 @@ impl App {
         }
     }
 
-    // ---- Icône et menu -----------------------------------------------------
+    // ---- Tray icon and menu ------------------------------------------------
 
     fn menu_items(&mut self) -> Vec<Item> {
         self.emotions = library::load(&self.root);
@@ -648,7 +648,7 @@ impl App {
         }
     }
 
-    /// Ajoute le GIF copié à l'émotion `e`, en arrière-plan (téléchargement).
+    /// Adds the copied GIF to emotion `e`, in the background (download).
     fn add_gif(&mut self, e: usize) {
         let (Some(src), Some(emo)) = (self.menu_source.clone(), self.emotions.get(e)) else {
             return;
@@ -674,12 +674,12 @@ impl App {
         for r in results {
             match r {
                 Ok((emotion, file)) => {
-                    log::info!("GIF ajouté : {emotion} ← {file}");
+                    log::info!("GIF added: {emotion} ← {file}");
                     self.tray
                         .notify(tr("GIF added", "GIF ajouté"), &format!("{file} → {emotion}"), false);
                 }
                 Err(e) => {
-                    log::warn!("Ajout impossible : {e}");
+                    log::warn!("GIF not added: {e}");
                     self.tray.notify(tr("GIF not added", "GIF non ajouté"), &e, true);
                 }
             }
@@ -688,7 +688,7 @@ impl App {
         self.prefetch_thumbs();
     }
 
-    /// emogif.toml modifié : on recharge, raccourci compris.
+    /// emogif.toml changed: reload it, trigger included.
     fn check_config(&mut self) {
         let mtime = config_mtime(&self.root);
         if mtime == self.config_mtime {
@@ -709,7 +709,7 @@ impl App {
         lang::set(cfg.language);
         hook::set_trigger(cfg.trigger);
         log::info!(
-            "Configuration rechargée : {} · hors zone de texte : {:?}",
+            "Settings reloaded: {} · outside text fields: {:?}",
             cfg.trigger_text,
             cfg.outside_text
         );
@@ -723,10 +723,10 @@ impl App {
         );
     }
 
-    // ---- Zone de texte ----------------------------------------------------
+    // ---- Text field --------------------------------------------------------
 
-    /// Déclencheur enfoncé : on lance la détection, et on ouvre la roue tout
-    /// de suite (sauf en passthrough, où il faut d'abord le verdict).
+    /// Trigger down: start the detection and open the wheel right away
+    /// (except in passthrough mode, which needs the verdict first).
     fn begin(&mut self) {
         self.focus_gen += 1;
         self.pending_commit = None;
@@ -751,9 +751,9 @@ impl App {
             let _ = KillTimer(Some(self.hwnd), FOCUS_TIMER);
         }
         if self.focus == Focus::Pending {
-            // Trop lent (application occupée ?) : prudence, pas de collage.
-            log::info!("Zone de texte : pas de réponse à temps");
-            self.focus_gen += 1; // le verdict tardif sera ignoré
+            // Too slow (busy application?): play safe, do not paste.
+            log::info!("Text field: no answer in time");
+            self.focus_gen += 1; // the late verdict will be ignored
             self.apply_focus(false);
         }
     }
@@ -771,7 +771,7 @@ impl App {
                 }
             }
             State::Probing { released } => {
-                // Passthrough : l'application reçoit le bouton comme si de rien.
+                // Passthrough: the application gets the button as if nothing happened.
                 self.replay_trigger(true);
                 if released {
                     self.replay_trigger(false);
@@ -804,7 +804,7 @@ impl App {
             .draw_toast(text)
             .and_then(|_| self.renderer.present(self.hwnd, self.origin));
         if let Err(e) = result {
-            log::error!("Rendu impossible : {e}");
+            log::error!("Rendering failed: {e}");
             return;
         }
         unsafe {
@@ -822,11 +822,11 @@ impl App {
         }
     }
 
-    // ---- Ouverture / fermeture --------------------------------------------
+    // ---- Open / close ------------------------------------------------------
 
     fn open(&mut self) {
-        // Relire les dossiers à chaque ouverture : un GIF ajouté est visible
-        // tout de suite, sans redémarrer.
+        // Reread the folders on every opening: an added GIF shows up right
+        // away, without restarting.
         self.emotions = library::load(&self.root);
         self.pages.clear();
         self.prefetch_thumbs();
@@ -846,11 +846,11 @@ impl App {
             let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
             self.scale = dpi_x as f32 / 96.0;
             if let Err(e) = self.renderer.ensure_size(self.scale) {
-                log::error!("Rendu impossible : {e}");
+                log::error!("Rendering failed: {e}");
                 return;
             }
 
-            // Roue centrée sur la souris, mais entièrement dans l'écran.
+            // Wheel centered on the mouse, but fully on screen.
             let half = self.renderer.px / 2;
             let work = info.rcWork;
             let clamp = |v: i32, lo: i32, hi: i32| v.clamp(lo + half, (hi - half).max(lo + half));
@@ -862,8 +862,8 @@ impl App {
                 x: self.center.x - half,
                 y: self.center.y - half,
             };
-            // On vise depuis le centre de la roue ; la souris est remise à sa
-            // place à la fermeture.
+            // Pointing starts from the wheel center; the mouse is put back
+            // where it was on close.
             let _ = SetCursorPos(self.center.x, self.center.y);
 
             self.hover = None;
@@ -893,14 +893,14 @@ impl App {
         self.state = State::Closed;
         self.hover = None;
         self.gif_hover = None;
-        self.request_anim(); // arrête l'animation
+        self.request_anim(); // stops the animation
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             let _ = SetCursorPos(self.cursor_before.x, self.cursor_before.y);
         }
     }
 
-    // ---- Sélection ---------------------------------------------------------
+    // ---- Selection ---------------------------------------------------------
 
     fn update_hover(&mut self, x: i32, y: i32) {
         let dx = (x - self.center.x) as f32 / self.scale;
@@ -908,7 +908,7 @@ impl App {
         let n = self.emotions.len();
         let (mut hover, mut gif) = (self.hover, None);
         match self.hover {
-            // Au-delà de la roue, on vise un GIF de l'émotion active.
+            // Beyond the wheel, the pointer selects a GIF of the active emotion.
             Some(e) if dx.hypot(dy) > wheel::SUB_R && !self.page_items(e).is_empty() => {
                 gif = Some(wheel::hit_slot(
                     self.page_items(e).len(),
@@ -981,13 +981,13 @@ impl App {
             .draw(&view)
             .and_then(|_| self.renderer.present(self.hwnd, self.origin));
         if let Err(e) = result {
-            log::error!("Rendu impossible : {e}");
+            log::error!("Rendering failed: {e}");
         }
     }
 
-    // ---- Collage -----------------------------------------------------------
+    // ---- Paste -------------------------------------------------------------
 
-    /// Colle ce qui est visé ; `false` s'il n'y a rien.
+    /// Pastes what is pointed at; `false` if nothing is.
     fn commit_current(&mut self) -> bool {
         match (self.hover, self.hovered_gif()) {
             (Some(e), Some(p)) => self.commit_gif(e, p),
@@ -997,7 +997,7 @@ impl App {
         true
     }
 
-    /// Dernier GIF utilisé pour cette émotion, sinon le premier.
+    /// Last GIF used for this emotion, otherwise the first one.
     fn commit_emotion(&mut self, e: usize) {
         let emo = &self.emotions[e];
         let recent = self.recent.get(&emo.dir_name);
@@ -1013,7 +1013,7 @@ impl App {
         match gif {
             Some(p) => self.commit_gif(e, p),
             None => {
-                log::info!("{} : dossier vide, rien à coller.", emo.title());
+                log::info!("{}: empty folder, nothing to paste.", emo.title());
                 self.close();
             }
         }
@@ -1023,7 +1023,7 @@ impl App {
         let emo = &self.emotions[e];
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         log::info!(
-            "GIF choisi : {} {} → {file}",
+            "GIF picked: {} {} → {file}",
             emo.emoji.as_deref().unwrap_or(""),
             emo.title()
         );
@@ -1033,20 +1033,20 @@ impl App {
         self.deliver(path);
     }
 
-    /// Colle (zone de texte) ou copie (sinon) ; attend le verdict s'il
-    /// n'est pas encore arrivé.
+    /// Pastes (text field) or copies (otherwise); waits for the verdict if it
+    /// has not arrived yet.
     fn deliver(&mut self, path: PathBuf) {
         match self.focus {
             Focus::Text => {
                 std::thread::spawn(move || {
                     if let Err(e) = paste::paste_file(&path) {
-                        log::error!("Collage impossible : {e}");
+                        log::error!("Paste failed: {e}");
                     }
                 });
             }
             Focus::NotText => match paste::copy_file(&path) {
                 Ok(()) => self.show_toast(copied_toast()),
-                Err(e) => log::error!("Copie impossible : {e}"),
+                Err(e) => log::error!("Copy failed: {e}"),
             },
             Focus::Pending => {
                 self.pending_commit = Some(path);

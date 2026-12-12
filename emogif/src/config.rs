@@ -1,11 +1,11 @@
-//! Configuration : dossier de la bibliothèque et fichier `emogif.toml`.
+//! Configuration: library folder and `emogif.toml` file.
 
 use std::{fs, io, path::Path, path::PathBuf};
 
 use crate::lang::{self, Language};
 
-/// Bouton latéral « avancer » : rarement utilisé, contrairement à
-/// « précédent » (retour du navigateur) et au clic molette.
+/// The "forward" side button: rarely used, unlike "back" (browser back) and
+/// the middle click.
 pub const DEFAULT_TRIGGER: &str = "Mouse5";
 
 const DEFAULT_TOML_EN: &str = r#"# Emogif — settings
@@ -46,9 +46,9 @@ outside_text = "copy"
 language = "auto"
 "#;
 
-/// Émotions créées au premier lancement, dans la langue de Windows. Le
-/// préfixe numérique fixe l'ordre autour de la roue (1 = en haut, puis sens
-/// horaire) ; il n'est pas affiché.
+/// Emotions created on first launch, in the Windows language. The numeric
+/// prefix sets the order around the wheel (1 = top, then clockwise); it is
+/// not displayed.
 const SAMPLE_EMOTIONS_EN: &[&str] = &[
     "1_😂 Laugh",
     "2_😍 Love",
@@ -93,7 +93,7 @@ pub enum Trigger {
     Mouse(MouseButton),
 }
 
-/// Que faire quand le curseur n'est pas dans une zone de texte.
+/// What to do when the caret is not in a text field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OutsideText {
@@ -124,8 +124,8 @@ pub fn default_root() -> PathBuf {
     PathBuf::from(home).join("Emogif")
 }
 
-/// Crée la bibliothèque et sa configuration au premier lancement ; `true`
-/// si elle vient d'être créée.
+/// Creates the library and its configuration on first launch; `true` if it
+/// was just created.
 pub fn ensure_root(root: &Path) -> io::Result<bool> {
     let first_run = !root.exists();
     let french = lang::system_is_french();
@@ -148,7 +148,7 @@ pub fn load(root: &Path) -> Config {
         .and_then(|s| match toml::from_str(&s) {
             Ok(c) => Some(c),
             Err(e) => {
-                log::warn!("emogif.toml invalide, valeurs par défaut utilisées : {e}");
+                log::warn!("Invalid emogif.toml, using defaults: {e}");
                 None
             }
         })
@@ -162,7 +162,7 @@ pub fn load(root: &Path) -> Config {
             language: file.language,
         },
         Err(e) => {
-            log::warn!("Raccourci « {text} » invalide ({e}), « {DEFAULT_TRIGGER} » utilisé.");
+            log::warn!("Invalid trigger \"{text}\" ({e}), using \"{DEFAULT_TRIGGER}\".");
             Config {
                 trigger: parse_trigger(DEFAULT_TRIGGER).unwrap(),
                 trigger_text: DEFAULT_TRIGGER.into(),
@@ -190,13 +190,13 @@ pub fn parse_trigger(s: &str) -> Result<Trigger, String> {
             "win" | "windows" | "super" => kt.win = true,
             other => {
                 if key.is_some() {
-                    return Err("une seule touche principale autorisée".into());
+                    return Err("only one main key is allowed".into());
                 }
                 key = Some(other.to_string());
             }
         }
     }
-    let key = key.ok_or("aucune touche principale")?;
+    let key = key.ok_or("no main key")?;
     let has_mods = kt.ctrl || kt.shift || kt.alt || kt.win;
 
     let mouse = match key.as_str() {
@@ -207,12 +207,12 @@ pub fn parse_trigger(s: &str) -> Result<Trigger, String> {
     };
     if let Some(b) = mouse {
         if has_mods {
-            return Err("pas de modificateur avec un bouton de souris".into());
+            return Err("modifiers cannot be combined with a mouse button".into());
         }
         return Ok(Trigger::Mouse(b));
     }
 
-    kt.vk = vk_from_name(&key).ok_or_else(|| format!("touche inconnue « {key} »"))?;
+    kt.vk = vk_from_name(&key).ok_or_else(|| format!("unknown key \"{key}\""))?;
     Ok(Trigger::Key(kt))
 }
 

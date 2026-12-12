@@ -1,4 +1,4 @@
-# Formatage, lint, tests et compilation à chaque push / pull request.
+# Formatting, lints, tests and build on every push / pull request.
 name: CI
 
 on:
@@ -23,7 +23,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emogif
-      # En premier : le plus rapide, échoue avant de compiler.
+      # First: the fastest, fails before compiling anything.
       - run: cargo fmt --check
       - run: cargo clippy --release -- -D warnings
       - run: cargo test --release

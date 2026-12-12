@@ -1,6 +1,6 @@
-//! Lancement au démarrage de Windows : valeur « Emogif » de la clé
-//! HKCU\Software\Microsoft\Windows\CurrentVersion\Run (pas besoin d'être
-//! administrateur ; visible dans Gestionnaire des tâches › Démarrage).
+//! Start with Windows: the "Emogif" value of the
+//! HKCU\Software\Microsoft\Windows\CurrentVersion\Run key (no administrator
+//! rights needed; shown in Task Manager › Startup apps).
 
 use std::ffi::c_void;
 
@@ -19,8 +19,8 @@ fn command() -> String {
     format!("\"{}\"", exe.display())
 }
 
-/// Activé ET pointe vers cet exécutable (s'il a été déplacé, on le dit
-/// désactivé : le recocher corrige le chemin).
+/// Enabled AND pointing to this executable (if the exe was moved, it reads
+/// as disabled: ticking it again fixes the path).
 pub fn is_enabled() -> bool {
     let mut buf = [0u16; 1024];
     let mut size = (buf.len() * 2) as u32;

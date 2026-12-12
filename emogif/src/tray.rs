@@ -1,6 +1,6 @@
-//! Icône dans la zone de notification (près de l'horloge) : menu et
-//! notifications. Une fenêtre cachée dédiée reçoit ses messages : la fenêtre
-//! de la roue ne peut pas prendre le focus, or un menu en a besoin.
+//! Notification area icon (next to the clock): menu and notifications. A
+//! dedicated hidden window receives its messages: the wheel window cannot
+//! take the focus, and a menu needs it.
 
 use windows::{
     Win32::{
@@ -23,8 +23,8 @@ use windows::{
 
 use crate::hook::WM_EMO_TRAY;
 
-/// Entrée de menu : texte, identifiant (0 = titre grisé), coché, grisé,
-/// sous-menu.
+/// Menu entry: text, identifier (0 = grayed title), checked, grayed,
+/// submenu.
 pub enum Item {
     Title(String),
     Action {
@@ -43,8 +43,7 @@ pub enum Item {
 pub struct Tray {
     pub hwnd: HWND,
     icon: HICON,
-    /// Envoyé par Windows quand l'Explorateur redémarre : il faut remettre
-    /// l'icône.
+    /// Sent by Windows when Explorer restarts: the icon must be added again.
     pub taskbar_created: u32,
 }
 
@@ -115,7 +114,7 @@ impl Tray {
         }
     }
 
-    /// Notification Windows partant de l'icône.
+    /// Windows notification coming from the icon.
     pub fn notify(&self, title: &str, text: &str, warning: bool) {
         let mut d = self.data();
         d.uFlags = NIF_INFO;
@@ -127,14 +126,14 @@ impl Tray {
         }
     }
 
-    /// Affiche le menu à la souris ; renvoie l'identifiant choisi. Fonction
-    /// libre (fenêtre en paramètre) : appelée sans emprunter l'état.
+    /// Shows the menu at the mouse; returns the chosen identifier. Takes the
+    /// window as a parameter: called without borrowing the app state.
     pub fn menu_at(hwnd: HWND, items: &[Item]) -> Option<u32> {
         unsafe {
             let menu = build(items).ok()?;
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
-            // Sans ça, le menu ne se ferme pas quand on clique ailleurs.
+            // Without this, the menu does not close when clicking elsewhere.
             let _ = SetForegroundWindow(hwnd);
             let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, Some(0), hwnd, None).0;
             let _ = PostMessageW(Some(hwnd), WM_NULL, Default::default(), Default::default());

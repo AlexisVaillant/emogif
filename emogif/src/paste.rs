@@ -1,6 +1,6 @@
-//! Collage d'un GIF dans l'application qui a le focus (méthode validée par le
-//! prototype `paste-spike`) : le GIF est mis dans le presse-papier comme
-//! fichier (CF_HDROP), on simule Ctrl+V, puis on restaure le presse-papier.
+//! Pastes a GIF into the focused application (method validated by the
+//! `paste-spike` prototype): the GIF is put on the clipboard as a file
+//! (CF_HDROP), Ctrl+V is simulated, then the clipboard is restored.
 
 use std::{path::Path, sync::Mutex, thread, time::Duration};
 
@@ -29,15 +29,15 @@ use crate::config::MouseButton;
 const CF_HDROP: u32 = 15;
 const XBUTTON1: u16 = 1;
 const XBUTTON2: u16 = 2;
-/// Code de touche non attribué, utilisé pour « masquer » Alt et Win : sans
-/// lui, relâcher Alt seul active la barre de menus, Win ouvre Démarrer, et
-/// Ctrl+Maj seuls peuvent changer la disposition du clavier.
+/// Unassigned key code, used to "mask" Alt and Win: without it, releasing
+/// Alt alone activates the menu bar, Win opens Start, and Ctrl+Shift alone
+/// can switch the keyboard layout.
 const VK_MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
-/// Formats dont le handle n'est pas un bloc mémoire : non copiables.
+/// Formats whose handle is not a memory block: they cannot be copied.
 const NON_HGLOBAL_FORMATS: &[u32] = &[2, 3, 9, 14, 0x80, 0x82, 0x83, 0x8E];
 
-/// Un seul collage à la fois.
+/// One paste at a time.
 static PASTE_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn paste_file(file: &Path) -> Result<(), String> {
@@ -51,22 +51,21 @@ pub fn paste_file(file: &Path) -> Result<(), String> {
         key(VK_V, true),
         key(VK_CONTROL, true),
     ]);
-    // L'application lit le presse-papier en réponse au Ctrl+V, de façon
-    // asynchrone : on lui laisse le temps avant de restaurer.
+    // The application reads the clipboard asynchronously in response to
+    // Ctrl+V: give it time before restoring.
     thread::sleep(Duration::from_millis(800));
     restore_clipboard(&saved)
 }
 
-/// Met le GIF dans le presse-papier, sans coller : l'utilisateur fera
-/// Ctrl+V lui-même. Il reste visible dans l'historique Win+V.
+/// Puts the GIF on the clipboard without pasting: the user will press
+/// Ctrl+V. It stays visible in the Win+V history.
 pub fn copy_file(file: &Path) -> Result<(), String> {
     let _guard = PASTE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     set_clipboard_file(file, false)
 }
 
-/// Rejoue le bouton de souris déclencheur (mode « passthrough ») pour que
-/// l'application le reçoive normalement. Nos hooks ignorent les événements
-/// simulés : pas de boucle.
+/// Replays the trigger mouse button ("passthrough" mode) so the application
+/// receives it normally. Our hooks ignore simulated events: no loop.
 pub fn send_mouse_button(button: MouseButton, down: bool) {
     let (flags, data) = match (button, down) {
         (MouseButton::X1, true) => (MOUSEEVENTF_XDOWN, XBUTTON1),
@@ -92,13 +91,13 @@ pub fn send_mouse_button(button: MouseButton, down: bool) {
     send(&[input]);
 }
 
-/// Tape la touche de masquage (voir `VK_MASK`).
+/// Types the mask key (see `VK_MASK`).
 pub fn send_mask_key() {
     send(&[key(VK_MASK, false), key(VK_MASK, true)]);
 }
 
-/// Relâche (logiquement) les modificateurs encore tenus par l'utilisateur,
-/// pour que Ctrl+V ne devienne pas Ctrl+Maj+V (« coller sans mise en forme »).
+/// Releases (logically) the modifiers the user is still holding, so that
+/// Ctrl+V does not become Ctrl+Shift+V ("paste as plain text").
 fn release_modifiers() {
     let mods = [
         VK_LSHIFT,
@@ -153,7 +152,7 @@ pub fn open_clipboard() -> Result<(), String> {
         }
         thread::sleep(Duration::from_millis(25));
     }
-    Err("impossible d'ouvrir le presse-papier".into())
+    Err("could not open the clipboard".into())
 }
 
 fn register_format(name: &str) -> u32 {
@@ -188,13 +187,13 @@ fn save_clipboard() -> Result<Vec<(u32, Vec<u8>)>, String> {
     Ok(saved)
 }
 
-/// Le presse-papier doit être ouvert ; il devient propriétaire du bloc.
+/// The clipboard must be open; it takes ownership of the block.
 unsafe fn put(fmt: u32, bytes: &[u8]) -> Result<(), String> {
     unsafe {
         let hg = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)).map_err(|e| e.to_string())?;
         let ptr = GlobalLock(hg) as *mut u8;
         if ptr.is_null() {
-            return Err("GlobalLock a échoué".into());
+            return Err("GlobalLock failed".into());
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
         let _ = GlobalUnlock(hg);
@@ -204,10 +203,10 @@ unsafe fn put(fmt: u32, bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-/// `private` : exclu de l'historique Win+V et du presse-papier cloud (collage
-/// automatique, le presse-papier de l'utilisateur est ensuite restauré).
+/// `private`: excluded from the Win+V history and the cloud clipboard
+/// (automatic paste, the user's clipboard is restored afterwards).
 fn set_clipboard_file(file: &Path, private: bool) -> Result<(), String> {
-    // DROPFILES (20 octets) puis les chemins UTF-16, terminés par un double 0.
+    // DROPFILES (20 bytes) then the UTF-16 paths, ended by a double 0.
     let mut data = Vec::new();
     for v in [20i32, 0, 0, 0, 1] {
         // pFiles, pt.x, pt.y, fNC, fWide
@@ -227,7 +226,7 @@ fn set_clipboard_file(file: &Path, private: bool) -> Result<(), String> {
             put(CF_HDROP, &data)?;
             put(drop_effect, &1u32.to_le_bytes())?; // DROPEFFECT_COPY
             if private {
-                put(no_history, &0u32.to_le_bytes())?; // hors historique Win+V
+                put(no_history, &0u32.to_le_bytes())?; // not in the Win+V history
                 put(no_cloud, &0u32.to_le_bytes())?;
             }
             Ok(())
@@ -245,7 +244,7 @@ fn restore_clipboard(saved: &[(u32, Vec<u8>)]) -> Result<(), String> {
         let _ = EmptyClipboard();
         for (fmt, bytes) in saved {
             if let Err(e) = put(*fmt, bytes) {
-                log::warn!("Presse-papier : format {fmt} non restauré ({e})");
+                log::warn!("Clipboard: format {fmt} not restored ({e})");
             }
         }
         let _ = CloseClipboard();

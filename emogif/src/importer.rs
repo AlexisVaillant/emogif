@@ -1,9 +1,9 @@
-//! Ajout d'un GIF à une émotion depuis le presse-papier :
-//! - un fichier copié dans l'Explorateur ;
-//! - « Copier l'adresse de l'image » dans le navigateur (une URL) ;
-//! - « Copier l'image » dans le navigateur (le HTML copié contient l'URL).
+//! Adds a GIF to an emotion from the clipboard:
+//! - a file copied in File Explorer;
+//! - "Copy image address" in the browser (a URL);
+//! - "Copy image" in the browser (the copied HTML contains the URL).
 //!
-//! Les URL sont téléchargées puis vérifiées : seuls les vrais GIFs entrent.
+//! URLs are downloaded then checked: only real GIFs get in.
 
 use std::{
     fs,
@@ -36,7 +36,7 @@ pub enum Source {
 }
 
 impl Source {
-    /// Pour le menu : « fichier rire.gif », « tenor.com ».
+    /// For the menu: "laugh.gif", "tenor.com".
     pub fn describe(&self) -> String {
         match self {
             Source::File(p) => p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -45,7 +45,7 @@ impl Source {
     }
 }
 
-/// Ce qui, dans le presse-papier, peut devenir un GIF de la bibliothèque.
+/// What on the clipboard can become a GIF of the library.
 pub fn from_clipboard() -> Option<Source> {
     open_clipboard().ok()?;
     let found = unsafe {
@@ -88,7 +88,7 @@ pub fn from_clipboard() -> Option<Source> {
     found
 }
 
-/// Le presse-papier doit être ouvert.
+/// The clipboard must be open.
 unsafe fn read_global(fmt: u32) -> Option<Vec<u8>> {
     unsafe {
         let h = GetClipboardData(fmt).ok()?;
@@ -107,7 +107,7 @@ fn is_url(s: &str) -> bool {
     (s.starts_with("https://") || s.starts_with("http://")) && !s.contains(char::is_whitespace)
 }
 
-/// Première image `<img src="...">` d'un fragment HTML copié.
+/// First `<img src="...">` image of a copied HTML fragment.
 fn img_src(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let mut from = 0;
@@ -134,7 +134,7 @@ fn img_src(html: &str) -> Option<String> {
     None
 }
 
-/// Format réel d'un fichier, d'après ses premiers octets.
+/// Actual format of a file, from its first bytes.
 fn sniff(head: &[u8]) -> &'static str {
     match head {
         [b'G', b'I', b'F', b'8', ..] => "GIF",
@@ -147,7 +147,7 @@ fn sniff(head: &[u8]) -> &'static str {
     }
 }
 
-/// Le format, tel qu'on le nomme dans un message.
+/// The format, as named in a message.
 fn describe_kind(kind: &str) -> &str {
     match kind {
         "HTML" => tr("a web page", "une page web"),
@@ -156,7 +156,7 @@ fn describe_kind(kind: &str) -> &str {
     }
 }
 
-/// Nom de fichier lisible tiré de l'URL, sinon horodaté.
+/// Readable file name taken from the URL, otherwise timestamped.
 fn name_from_url(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or(url);
     let last = percent_decode(path.rsplit('/').next().unwrap_or(""));
@@ -209,7 +209,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `dir/nom.gif`, ou `dir/nom (2).gif` si déjà pris.
+/// `dir/name.gif`, or `dir/name (2).gif` if already taken.
 fn unique(dir: &Path, name: &str) -> PathBuf {
     let stem = name.strip_suffix(".gif").unwrap_or(name);
     let mut p = dir.join(name);
@@ -221,8 +221,8 @@ fn unique(dir: &Path, name: &str) -> PathBuf {
     p
 }
 
-/// Ajoute le GIF au dossier d'émotion. Bloquant (téléchargement) : à
-/// appeler hors du thread de la roue.
+/// Adds the GIF to the emotion folder. Blocking (download): call it off the
+/// wheel thread.
 pub fn add(source: &Source, dir: &Path) -> Result<PathBuf, String> {
     match source {
         Source::File(src) => {
@@ -281,10 +281,10 @@ mod tests {
     #[test]
     fn finds_image_url_in_copied_html() {
         let html = r#"Version:0.9
-<html><body><!--StartFragment--><img alt="lol" src="https://media.tenor.com/abc/rire-fou.gif?x=1&amp;y=2"><!--EndFragment-->"#;
+<html><body><!--StartFragment--><img alt="lol" src="https://media.tenor.com/abc/crazy-laugh.gif?x=1&amp;y=2"><!--EndFragment-->"#;
         assert_eq!(
             img_src(html).as_deref(),
-            Some("https://media.tenor.com/abc/rire-fou.gif?x=1&y=2")
+            Some("https://media.tenor.com/abc/crazy-laugh.gif?x=1&y=2")
         );
         assert_eq!(
             img_src("<IMG SRC='http://a.b/c.gif'>").as_deref(),
@@ -295,12 +295,15 @@ mod tests {
 
     #[test]
     fn names_files_from_urls() {
-        assert_eq!(name_from_url("https://x.com/a/rire%20fou.gif?v=2"), "rire fou.gif");
+        assert_eq!(
+            name_from_url("https://x.com/a/crazy%20laugh.gif?v=2"),
+            "crazy laugh.gif"
+        );
         assert!(name_from_url("https://media.giphy.com/media/abc/giphy.gif").starts_with("gif-"));
         assert!(name_from_url("https://x.com/a/").starts_with("gif-"));
     }
 
-    /// Vrai téléchargement : `cargo test --release -- --ignored`
+    /// Real download: `cargo test --release -- --ignored`
     #[test]
     #[ignore]
     fn downloads_real_gif_and_rejects_others() {
@@ -312,17 +315,17 @@ mod tests {
         let p = add(&gif, &dir).unwrap();
         assert_eq!(p.file_name().unwrap(), "Rotating_earth_(large).gif");
         assert!(crate::media::decode(&p, 64, true).is_ok());
-        // Même GIF une 2e fois : nom unique.
+        // Same GIF a second time: unique name.
         let p2 = add(&gif, &dir).unwrap();
         assert_eq!(p2.file_name().unwrap(), "Rotating_earth_(large) (2).gif");
-        // Une image PNG est refusée et ne laisse rien derrière elle.
+        // A PNG image is rejected and leaves nothing behind.
         let png = Source::Url(
             "https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png".into(),
         );
         let err = add(&png, &dir).unwrap_err();
         assert!(err.contains("PNG"), "{err}");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        // Un fichier local.
+        // A local file.
         let local = add(&Source::File(p.clone()), &dir).unwrap();
         assert_eq!(local.file_name().unwrap(), "Rotating_earth_(large) (3).gif");
         let _ = fs::remove_dir_all(&dir);

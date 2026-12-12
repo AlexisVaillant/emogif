@@ -1,47 +1,47 @@
-//! Géométrie de la roue, en DIP (pixels à 96 ppp, multipliés ensuite par
-//! l'échelle de l'écran).
+//! Wheel geometry, in DIPs (pixels at 96 DPI, then multiplied by the
+//! display scale).
 
 use std::f32::consts::{PI, TAU};
 
-/// Rayon extérieur des parts.
+/// Outer radius of the sectors.
 pub const R_OUT: f32 = 150.0;
-/// Rayon intérieur : en deçà, aucune sélection (zone morte du centre).
+/// Inner radius: nothing is selected inside it (dead zone in the center).
 pub const R_IN: f32 = 54.0;
-/// Écart entre deux parts.
+/// Gap between two sectors.
 pub const GAP: f32 = 4.0;
 
-/// Couronne de GIFs : miniatures carrées posées en arc autour de l'émotion
-/// survolée, à l'extérieur de la roue.
+/// GIF ring: square thumbnails laid out in an arc around the hovered
+/// emotion, outside the wheel.
 pub const THUMB: f32 = 76.0;
-/// Agrandissement de la miniature survolée.
+/// Zoom factor of the hovered thumbnail.
 pub const THUMB_ZOOM: f32 = 1.25;
-/// Rayon des centres des miniatures.
+/// Radius of the thumbnail centers.
 pub const RING_R: f32 = R_OUT + 24.0 + THUMB / 2.0;
-/// Angle occupé par une miniature (et son espacement).
+/// Angle taken by one thumbnail (including its spacing).
 pub const SLOT: f32 = (THUMB + 20.0) / RING_R;
-/// Au-delà de ce rayon, on choisit un GIF de l'émotion active.
+/// Beyond this radius, the pointer selects a GIF of the active emotion.
 pub const SUB_R: f32 = R_OUT + 4.0;
-/// Côté de la fenêtre : la miniature agrandie la plus éloignée doit tenir,
-/// coins compris.
+/// Window side: the farthest zoomed thumbnail must fit, corners
+/// included.
 pub const SIZE: f32 = 2.0 * (RING_R + THUMB * THUMB_ZOOM * 0.68 + 10.0);
 
 fn step(n: usize) -> f32 {
     TAU / n as f32
 }
 
-/// Angle central de la part `i` (radians ; 0 = droite, sens horaire à
-/// l'écran puisque y descend). La part 0 est en haut.
+/// Center angle of sector `i` (radians; 0 = right, clockwise on screen
+/// since y points down). Sector 0 is at the top.
 pub fn mid_angle(n: usize, i: usize) -> f32 {
     -PI / 2.0 + i as f32 * step(n)
 }
 
-/// Angles de début et de fin de la part `i`.
+/// Start and end angles of sector `i`.
 pub fn span(n: usize, i: usize) -> (f32, f32) {
     let m = mid_angle(n, i);
     (m - step(n) / 2.0, m + step(n) / 2.0)
 }
 
-/// Part visée par le vecteur (dx, dy) depuis le centre, en DIP.
+/// Sector pointed at by the vector (dx, dy) from the center, in DIPs.
 pub fn hit(n: usize, dx: f32, dy: f32) -> Option<usize> {
     if n == 0 || dx.hypot(dy) < R_IN {
         return None;
@@ -50,9 +50,9 @@ pub fn hit(n: usize, dx: f32, dy: f32) -> Option<usize> {
     Some(((rel / step(n)) as usize).min(n - 1))
 }
 
-/// Décalage (en nombre de cases) du GIF `i` par rapport à la direction de
-/// l'émotion. Le 1er GIF est dans l'axe (geste le plus rapide : tout droit),
-/// puis on alterne à droite et à gauche : 0, +1, -1, +2, -2...
+/// Offset (in slots) of GIF `i` from the emotion's direction. The first GIF
+/// is on the axis (fastest gesture: straight out), then they alternate right
+/// and left: 0, +1, -1, +2, -2...
 pub fn slot_offset(i: usize) -> i32 {
     if i == 0 {
         0
@@ -63,18 +63,18 @@ pub fn slot_offset(i: usize) -> i32 {
     }
 }
 
-/// Angle du centre de la miniature `i` autour de l'émotion d'angle `mid`.
+/// Angle of the center of thumbnail `i` around the emotion at angle `mid`.
 pub fn slot_angle(mid: f32, i: usize) -> f32 {
     mid + slot_offset(i) as f32 * SLOT
 }
 
-/// Décalages extrêmes occupés par `n` GIFs.
+/// Extreme offsets taken by `n` GIFs.
 pub fn slot_range(n: usize) -> (i32, i32) {
     (-((n.saturating_sub(1) / 2) as i32), (n / 2) as i32)
 }
 
-/// GIF visé (parmi `n`) à l'angle `angle`, autour de l'émotion d'angle `mid`.
-/// Au-delà des extrémités de l'arc, on garde le GIF du bout : tolérant.
+/// GIF pointed at (out of `n`) at angle `angle`, around the emotion at angle
+/// `mid`. Past the ends of the arc, the GIF at that end is kept: forgiving.
 pub fn hit_slot(n: usize, mid: f32, angle: f32) -> usize {
     let diff = (angle - mid + PI).rem_euclid(TAU) - PI;
     let (lo, hi) = slot_range(n);
@@ -102,21 +102,21 @@ mod tests {
                 assert_eq!(hit_slot(n, 1.0, slot_angle(1.0, i)), i, "n={n} i={i}");
             }
         }
-        // Au-delà de l'arc : le GIF du bout.
+        // Past the arc: the GIF at that end.
         assert_eq!(hit_slot(3, 0.0, 2.5), 1);
         assert_eq!(hit_slot(3, 0.0, -2.5), 2);
-        // Autour de ±π (émotion à gauche).
+        // Around ±π (emotion on the left).
         assert_eq!(hit_slot(3, PI, -PI + 0.01), 0);
     }
 
     #[test]
     fn hits_sectors() {
-        assert_eq!(hit(8, 0.0, -100.0), Some(0)); // haut
-        assert_eq!(hit(8, 100.0, 0.0), Some(2)); // droite
-        assert_eq!(hit(8, 0.0, 100.0), Some(4)); // bas
-        assert_eq!(hit(8, -100.0, 0.0), Some(6)); // gauche
-        assert_eq!(hit(8, -70.0, -70.0), Some(7)); // haut-gauche
-        assert_eq!(hit(8, 10.0, 10.0), None); // zone morte
+        assert_eq!(hit(8, 0.0, -100.0), Some(0)); // top
+        assert_eq!(hit(8, 100.0, 0.0), Some(2)); // right
+        assert_eq!(hit(8, 0.0, 100.0), Some(4)); // bottom
+        assert_eq!(hit(8, -100.0, 0.0), Some(6)); // left
+        assert_eq!(hit(8, -70.0, -70.0), Some(7)); // top-left
+        assert_eq!(hit(8, 10.0, 10.0), None); // dead zone
         assert_eq!(hit(4, 0.0, -100.0), Some(0));
         assert_eq!(hit(1, 50.0, 80.0), Some(0));
         assert_eq!(hit(0, 0.0, -100.0), None);

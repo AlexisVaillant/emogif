@@ -1,9 +1,9 @@
-//! Interception globale du clavier et de la souris (hooks bas niveau).
+//! Global keyboard and mouse interception (low-level hooks).
 //!
-//! Les callbacks tournent sur un thread dédié et doivent répondre en quelques
-//! millisecondes, sinon Windows ralentit toute la saisie puis retire le hook.
-//! Ils ne font donc que décider « avaler ou laisser passer » et poster un
-//! message à la fenêtre de la roue, qui fait le vrai travail.
+//! The callbacks run on a dedicated thread and must answer within a few
+//! milliseconds, otherwise Windows slows down all input and then removes the
+//! hook. So they only decide "swallow or let through" and post a message to
+//! the wheel window, which does the real work.
 
 use std::sync::{
     RwLock,
@@ -41,19 +41,19 @@ pub const WM_EMO_DIGIT: u32 = WM_APP + 6;
 pub const WM_EMO_DECODED: u32 = WM_APP + 7;
 pub const WM_EMO_WHEEL: u32 = WM_APP + 8;
 pub const WM_EMO_FOCUS: u32 = WM_APP + 9;
-/// Clic sur l'icône de la zone de notification.
+/// Click on the notification area icon.
 pub const WM_EMO_TRAY: u32 = WM_APP + 10;
-/// Fin d'un ajout de GIF (téléchargement terminé).
+/// A GIF import finished (download complete).
 pub const WM_EMO_ADDED: u32 = WM_APP + 11;
 
-/// Fenêtre de la roue, destinataire des messages.
+/// Wheel window, which receives the messages.
 pub static OVERLAY: AtomicIsize = AtomicIsize::new(0);
-/// La roue est affichée : on capture clics, Échap et chiffres.
+/// The wheel is shown: clicks, Esc and digits are captured.
 pub static OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Rechargeable à chaud quand emogif.toml change.
+/// Reloaded live when emogif.toml changes.
 static TRIGGER: RwLock<Option<Trigger>> = RwLock::new(None);
-/// La touche/le bouton déclencheur est enfoncé (on avale répétitions et relâché).
+/// The trigger key/button is down (its repeats and release are swallowed).
 static HELD: AtomicBool = AtomicBool::new(false);
 static SWALLOW_LUP: AtomicBool = AtomicBool::new(false);
 static SWALLOW_RUP: AtomicBool = AtomicBool::new(false);
@@ -67,8 +67,8 @@ fn trigger() -> Option<Trigger> {
     TRIGGER.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Installe les hooks sur leur thread et attend le résultat : sans eux, la
-/// roue ne peut pas s'ouvrir, l'appelant doit le dire à l'utilisateur.
+/// Installs the hooks on their thread and waits for the result: without
+/// them the wheel cannot open, so the caller must tell the user.
 pub fn start(trigger: Trigger) -> Result<(), String> {
     set_trigger(trigger);
     let (tx, rx) = mpsc::channel();
@@ -79,8 +79,7 @@ pub fn start(trigger: Trigger) -> Result<(), String> {
             let ok = installed.is_ok();
             let _ = tx.send(installed);
             if ok {
-                // Les hooks sont appelés depuis la boucle de messages de
-                // leur thread.
+                // The hooks are called from their thread's message loop.
                 let mut msg = MSG::default();
                 unsafe {
                     while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -123,8 +122,8 @@ fn is_down(vk: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(vk.0 as i32) < 0 }
 }
 
-/// Les modificateurs enfoncés sont exactement ceux du raccourci (sinon
-/// AltGr = Ctrl+Alt ou d'autres combinaisons déclencheraient la roue).
+/// The modifiers held down are exactly those of the shortcut (otherwise
+/// AltGr = Ctrl+Alt or other combinations would open the wheel).
 fn mods_match(t: &KeyTrigger) -> bool {
     is_down(VK_CONTROL) == t.ctrl
         && is_down(VK_SHIFT) == t.shift
@@ -135,7 +134,7 @@ fn mods_match(t: &KeyTrigger) -> bool {
 unsafe extern "system" fn kb_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
-        // Nos propres frappes simulées (Ctrl+V, touche de masquage) passent.
+        // Our own simulated keystrokes (Ctrl+V, mask key) go through.
         if k.flags.0 & LLKHF_INJECTED.0 == 0 && on_key(k.vkCode, wp.0 as u32) {
             return LRESULT(1);
         }
@@ -143,7 +142,7 @@ unsafe extern "system" fn kb_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
     unsafe { CallNextHookEx(None, code, wp, lp) }
 }
 
-/// Renvoie `true` pour avaler l'événement.
+/// Returns `true` to swallow the event.
 fn on_key(vk: u32, msg: u32) -> bool {
     let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
     if let Some(Trigger::Key(t)) = trigger()
@@ -151,7 +150,7 @@ fn on_key(vk: u32, msg: u32) -> bool {
     {
         if down {
             if HELD.load(SeqCst) {
-                return true; // répétition automatique
+                return true; // auto-repeat
             }
             if mods_match(&t) {
                 HELD.store(true, SeqCst);
@@ -170,7 +169,7 @@ fn on_key(vk: u32, msg: u32) -> bool {
         }
         let digit = match vk {
             0x31..=0x39 => Some(vk - 0x31), // 1..9
-            0x61..=0x69 => Some(vk - 0x61), // pavé numérique 1..9
+            0x61..=0x69 => Some(vk - 0x61), // numpad 1..9
             _ => None,
         };
         if let Some(d) = digit {
@@ -231,7 +230,7 @@ fn on_mouse(msg: u32, m: &MSLLHOOKSTRUCT) -> bool {
             true
         }
         WM_MOUSEWHEEL if open => {
-            // Molette vers le bas = page suivante.
+            // Wheel down = next page.
             let delta = (m.mouseData >> 16) as u16 as i16;
             post(WM_EMO_WHEEL, 0, if delta < 0 { 1 } else { -1 });
             true

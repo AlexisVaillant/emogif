@@ -1,21 +1,21 @@
-//! Ajoute des GIFs de démonstration dans les dossiers d'émotions qui ne
-//! contiennent pas encore de vrais GIFs : demo.gif, demo-2.gif...
-//! Chaque variante change de couleur, de fond, de forme et de sens.
+//! Adds demo GIFs to the emotion folders that do not contain real GIFs yet:
+//! demo.gif, demo-2.gif...
+//! Each variant changes color, background, shape and direction.
 //!
-//! cargo run --release --example seed_demo_gifs [-- <bibliothèque>] [--count N]
+//! cargo run --release --example seed_demo_gifs [-- <library>] [--count N]
 
 use gif::{Encoder, Frame, Repeat};
 use std::{fs::File, path::Path, path::PathBuf};
 
 const PALETTE: [[u8; 3]; 8] = [
-    [255, 200, 40],  // jaune
-    [255, 90, 140],  // rose
+    [255, 200, 40],  // yellow
+    [255, 90, 140],  // pink
     [255, 120, 30],  // orange
-    [70, 200, 110],  // vert
-    [90, 170, 255],  // bleu
+    [70, 200, 110],  // green
+    [90, 170, 255],  // blue
     [190, 120, 255], // violet
-    [235, 60, 60],   // rouge
-    [120, 200, 230], // bleu clair
+    [235, 60, 60],   // red
+    [120, 200, 230], // light blue
 ];
 const BACKGROUNDS: [[u8; 3]; 4] = [[40, 40, 90], [30, 70, 60], [80, 35, 55], [45, 45, 45]];
 
@@ -34,7 +34,7 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap()).join("Emogif"));
 
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
-        .expect("bibliothèque introuvable : lance emogif une première fois")
+        .expect("library not found: run emogif once first")
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.is_dir() && !p.file_name().unwrap().to_string_lossy().starts_with('.'))
@@ -42,7 +42,7 @@ fn main() {
     dirs.sort();
 
     for (i, dir) in dirs.iter().enumerate() {
-        // On ne touche pas aux dossiers qui ont déjà de vrais GIFs.
+        // Leave alone the folders that already have real GIFs.
         let has_real_gif = std::fs::read_dir(dir).unwrap().flatten().any(|e| {
             let name = e.file_name().to_string_lossy().to_lowercase();
             name.ends_with(".gif") && !name.starts_with("demo")

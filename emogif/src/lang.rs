@@ -1,8 +1,8 @@
-//! Langue de l'interface : anglais ou français.
+//! Interface language: English or French.
 //!
-//! Réglée par `language` dans emogif.toml ("auto" par défaut : la langue
-//! de Windows). Les textes sont écrits sur place, en paires anglais /
-//! français : `tr("Quit", "Quitter")`.
+//! Set by `language` in emogif.toml ("auto" by default: the Windows display
+//! language). Texts are written where they are used, as English / French
+//! pairs: `tr("Quit", "Quitter")`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,7 +13,7 @@ static FRENCH: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
-    /// Français si Windows est en français, anglais sinon.
+    /// French if Windows is in French, English otherwise.
     #[default]
     Auto,
     En,
@@ -30,7 +30,7 @@ impl Language {
     }
 }
 
-/// Langue d'affichage de Windows (identifiant de langue primaire 0x0C).
+/// Windows display language (primary language identifier 0x0C = French).
 pub fn system_is_french() -> bool {
     unsafe { GetUserDefaultUILanguage() & 0x3FF == 0x0C }
 }
@@ -43,7 +43,7 @@ pub fn is_french() -> bool {
     FRENCH.load(Ordering::Relaxed)
 }
 
-/// Le texte dans la langue courante.
+/// The text in the current language.
 pub fn tr<T>(en: T, fr: T) -> T {
     if is_french() { fr } else { en }
 }
