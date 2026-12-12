@@ -10,11 +10,21 @@ Your GIFs, in your own folders. No online GIF library, no account, no third-part
 
 > The interface is available in English and French. By default it follows your Windows language: change it in [Settings](#settings).
 
+### New in 0.2.0
+
+- A [Settings](#settings) window: each emotion's icon (an emoji or your own image), name and GIF folder, their order on the wheel, and every option.
+- 8 sample emotions with 3 animated emoji each, ready to use in a new library.
+- English and French interface.
+- **Check for updates** in the [icon's menu](#the-icons-menu).
+- A new tray icon, and fixes: clipboard restored only after the paste, the wheel survives graphics driver resets, malformed GIFs no longer stop Emogif, a log file.
+
+All changes: [release notes](../../releases/tag/v0.2.0).
+
 ## Installation
 
 1. Download `emogif.exe` from the [latest release](../../releases/latest).
 2. Put it anywhere, for example in `%LOCALAPPDATA%\Programs\Emogif\`, and run it.
-3. The Emogif icon (a smiling face in a disc) appears next to the clock. If you want Emogif to start with Windows, tick **Start with Windows** in its menu.
+3. The Emogif icon (a smiling face in a disc) appears next to the clock. If you want Emogif to start with Windows, tick **Start with Windows** in its menu or in [Settings](#settings).
 
 On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions of 3 animated emoji each, ready to use. Add your own GIFs next to them, or replace them.
 
@@ -39,7 +49,20 @@ On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 s
 
 An emotion's first GIF sits on its axis: a straight outward gesture selects it. The next ones alternate right and left.
 
-**Outside a text field**, the center of the wheel turns orange: the GIF is **copied** instead of pasted ("GIF copied — Ctrl+V to paste"). See `outside_text` below.
+**Outside a text field**, the center of the wheel turns orange: the GIF is **copied** instead of pasted ("GIF copied — Ctrl+V to paste"). You can change this in [Settings](#settings).
+
+## The icon's menu
+
+Right-click the Emogif icon next to the clock. Its first line reminds you which button or shortcut to hold.
+
+| Item | Effect |
+|---|---|
+| **Open the GIF folder** | opens the library folder in File Explorer |
+| **Add the copied GIF (…) to ▸** | adds the GIF you copied to an emotion: see [Your library](#your-library) |
+| **Settings…** | opens the [Settings](#settings) window |
+| **Start with Windows** | starts Emogif when you sign in to Windows |
+| **Check for updates** | compares Emogif's version with the latest release on GitHub |
+| **Quit Emogif** | closes Emogif: the wheel no longer opens |
 
 ## Your library
 
@@ -58,7 +81,7 @@ An emotion's first GIF sits on its axis: a straight outward gesture selects it. 
 - **Each emotion has its folder of GIFs**, in the library or anywhere else on your PC. Its name, its icon and its place on the wheel are set in [Settings](#settings).
 - **Up to 8 emotions** are shown.
 - **Add or remove GIFs** whenever you want: the wheel rereads the folders every time it opens.
-- **Add a GIF from your browser**: right-click the GIF, then "Copy image" or "Copy image address". Then, in the Emogif icon's menu: **Add the copied GIF to ▸ 😂 Laugh**. Emogif downloads the file and checks that it really is a GIF (WebP and MP4 are rejected). This also works with a file copied in File Explorer.
+- **Add a GIF from your browser**: right-click the GIF, then "Copy image" or "Copy image address". Then, in the Emogif icon's menu: **Add the copied GIF (…) to ▸ 😍 Love**. Emogif downloads the file and checks that it really is a GIF (WebP and MP4 are rejected). This also works with a file copied in File Explorer.
 
 ## Settings
 
@@ -71,7 +94,9 @@ An emotion's first GIF sits on its axis: a straight outward gesture selects it. 
   - **↑ ↓** to move it around the wheel, **×** to remove it (its folder and GIFs are kept).
 - **the shortcut** to hold, what happens **outside a text field**, the **language**, the **library folder** and **Start with Windows**.
 
-**Save** applies everything right away, without restarting.
+**Save** applies everything right away, without restarting; **Cancel** closes the window without changing anything. The wheel keeps working while the window is open.
+
+The last lines of the window show Emogif's version, its license and its credits.
 
 ## Configuration
 
@@ -145,7 +170,7 @@ Get-FileHash emogif.exe -Algorithm SHA256
 ## Building from source
 
 Requirements:
-- [Rust](https://rustup.rs);
+- [Rust](https://rustup.rs) 1.88 or later;
 - Visual Studio Build Tools, with the "Desktop development with C++" workload.
 
 ```powershell
@@ -160,7 +185,8 @@ Development options:
 |---|---|
 | `--library <folder>` | use another library |
 | `--probe 20` | print every second, for 20 s, whether the cursor is in a text field |
-| `--snapshot wheel.bmp --hover 2 --gif 1` | render the wheel to an image without showing it |
+| `--snapshot wheel.bmp --hover 2 --gif 1` | render the wheel to a BMP image without showing it; add `--page 1` for another page of GIFs, `--scale 1.5` for a larger image, `--copy-mode` for the orange "outside a text field" center, `--toast` for the "GIF copied" message instead |
+| `--export-icon emogif.ico` | write the app icon (`--white` for its white disc variant) |
 
 Emogif writes its log to `%USERPROFILE%\Emogif\.emogif\emogif.log`, and also to the terminal when started from one.
 
@@ -178,12 +204,15 @@ Layout of `emogif/src`:
 | `library.rs` | emotions and their GIFs |
 | `settings.rs` | Settings window |
 | `importer.rs` | adding GIFs from the clipboard |
+| `recent.rs` | last GIF used for each emotion |
 | `tray.rs` | tray icon and menu |
 | `startup.rs` | start with Windows |
 | `update.rs` | "Check for updates" |
 | `config.rs` | configuration |
 | `lang.rs` | interface language |
 | `logging.rs` | log file and fatal errors |
+
+`emogif/assets` holds the app icon and the sample GIFs, built into the exe.
 
 ## License
 
