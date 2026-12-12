@@ -94,6 +94,7 @@ const ID_LIBRARY: u16 = 203;
 const ID_LIBRARY_BROWSE: u16 = 204;
 const ID_STARTUP: u16 = 205;
 const ID_CREDITS: u16 = 206;
+const ID_EMOJI_CREDITS: u16 = 207;
 /// Labels, never addressed.
 const ID_STATIC: u32 = u32::MAX;
 
@@ -140,6 +141,8 @@ const TRIGGERS: &[&str] = &[
 const OUTSIDE: [OutsideText; 3] = [OutsideText::Copy, OutsideText::Passthrough, OutsideText::Paste];
 const LANGUAGES: [Language; 3] = [Language::Auto, Language::En, Language::Fr];
 const LICENSE_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/LICENSE");
+/// Source of the sample GIFs (CC BY 4.0: credited on the last line).
+const NOTO_URL: &str = "https://googlefonts.github.io/noto-emoji-animation/";
 
 thread_local! {
     /// The open window (0: none).
@@ -244,11 +247,15 @@ unsafe extern "system" fn dialog_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY carries an NMHDR, valid during the call.
             let header = unsafe { &*(lp.0 as *const NMHDR) };
-            if header.idFrom == ID_CREDITS as usize && matches!(header.code, NM_CLICK | NM_RETURN) {
-                open_url(LICENSE_URL);
-                return 1;
+            if !matches!(header.code, NM_CLICK | NM_RETURN) {
+                return 0;
             }
-            0
+            match header.idFrom as u16 {
+                ID_CREDITS => open_url(LICENSE_URL),
+                ID_EMOJI_CREDITS => open_url(NOTO_URL),
+                _ => return 0,
+            }
+            1
         }
         WM_DESTROY => {
             DIALOG.set(0);
@@ -846,7 +853,7 @@ fn draw_preview(hwnd: HWND, row: usize, item: &DRAWITEMSTRUCT) {
 /// The window, in dialog units (about 1.75 × 1.9 pixels at 100 %).
 fn layout(link: bool) -> Vec<u32> {
     const W: i16 = 404;
-    const H: i16 = 314;
+    const H: i16 = 325;
     let mut t = Template::new(
         tr("Emogif settings", "Paramètres d'Emogif"),
         WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | DS_SETFONT | DS_MODALFRAME | DS_CENTER,
@@ -1009,16 +1016,24 @@ fn layout(link: bool) -> Vec<u32> {
         (347, 281, 50, 14),
     );
 
-    // Credits, on the last line.
-    let license = tr("MIT License", "Licence MIT");
-    let license = if link {
-        format!("<a>{license}</a>")
-    } else {
-        license.to_string()
+    // Credits, on the last lines.
+    let anchor = |text: &str| {
+        if link {
+            format!("<a>{text}</a>")
+        } else {
+            text.to_string()
+        }
     };
     let credits = format!(
-        "Emogif v{}  ·  {license}  ·  Designed by Alexis Vaillant  ·  Coded by Claude Opus 5.5",
-        env!("CARGO_PKG_VERSION")
+        "Emogif v{}  ·  {}  ·  Designed by Alexis Vaillant  ·  Coded by Claude Opus 5.5",
+        env!("CARGO_PKG_VERSION"),
+        anchor(tr("MIT License", "Licence MIT")),
+    );
+    let emoji_credits = format!(
+        "{} {} {}",
+        tr("Sample GIFs:", "GIFs d'exemple :"),
+        anchor("Noto Emoji Animation"),
+        tr("by Google, CC BY 4.0", "de Google, CC BY 4.0"),
     );
     let (class, style) = if link {
         (Class::Named("SysLink"), WS_TABSTOP)
@@ -1026,10 +1041,12 @@ fn layout(link: bool) -> Vec<u32> {
         (Class::Static, SS_NOPREFIX)
     };
     t.item(class, &credits, ID_CREDITS as u32, style, (7, 300, 390, 10));
+    t.item(class, &emoji_credits, ID_EMOJI_CREDITS as u32, style, (7, 311, 390, 10));
     t.finish()
 }
 
 /// Predefined window classes of dialog templates.
+#[derive(Clone, Copy)]
 enum Class {
     Button,
     Edit,

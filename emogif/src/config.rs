@@ -19,28 +19,73 @@ pub const DEFAULT_TRIGGER: &str = "Mouse5";
 
 const FILE: &str = "emogif.toml";
 
-/// Emotions created on first launch, in the Windows language: (icon, name).
-/// Each one gets a folder of that name in the library.
-const SAMPLE_EMOTIONS_EN: &[(&str, &str)] = &[
-    ("😂", "Laugh"),
-    ("😍", "Love"),
-    ("🔥", "Hype"),
-    ("👍", "OK"),
-    ("🤔", "Hmm"),
-    ("😮", "Surprise"),
-    ("😡", "Angry"),
-    ("😭", "Sad"),
-];
+/// An emotion created on first launch: its icon, its name in English and
+/// French (the Windows language picks), and its GIFs, written to a folder of
+/// that name in the library.
+struct Sample {
+    icon: &'static str,
+    en: &'static str,
+    fr: &'static str,
+    gifs: &'static [(&'static str, &'static [u8])],
+}
 
-const SAMPLE_EMOTIONS_FR: &[(&str, &str)] = &[
-    ("😂", "Rire"),
-    ("😍", "Amour"),
-    ("🔥", "Hype"),
-    ("👍", "OK"),
-    ("🤔", "Hmm"),
-    ("😮", "Surprise"),
-    ("😡", "Colère"),
-    ("😭", "Triste"),
+/// GIFs built into the exe: animated emoji from Noto Emoji Animation by
+/// Google, CC BY 4.0, resized (see assets/samples/CREDITS.md).
+macro_rules! gifs {
+    ($($name:literal),+) => {
+        &[$(($name, include_bytes!(concat!("../assets/samples/", $name)))),+]
+    };
+}
+
+const SAMPLES: &[Sample] = &[
+    Sample {
+        icon: "😍",
+        en: "Love",
+        fr: "Amour",
+        gifs: gifs!["heart-eyes.gif", "heart-face.gif", "red-heart.gif"],
+    },
+    Sample {
+        icon: "🔥",
+        en: "Hype",
+        fr: "Hype",
+        gifs: gifs!["fire.gif", "party-popper.gif", "partying-face.gif"],
+    },
+    Sample {
+        icon: "👍",
+        en: "OK",
+        fr: "OK",
+        gifs: gifs!["thumbs-up.gif", "ok-hand.gif", "clap.gif"],
+    },
+    Sample {
+        icon: "🤔",
+        en: "Hmm",
+        fr: "Hmm",
+        gifs: gifs!["thinking-face.gif", "raised-eyebrow.gif", "monocle.gif"],
+    },
+    Sample {
+        icon: "👀",
+        en: "Eyes",
+        fr: "Regard",
+        gifs: gifs!["eyes.gif", "smirk.gif", "peeking.gif"],
+    },
+    Sample {
+        icon: "😵‍💫",
+        en: "Confused",
+        fr: "Perdu",
+        gifs: gifs!["spiral-eyes.gif", "rolling-eyes.gif", "mind-blown.gif"],
+    },
+    Sample {
+        icon: "😭",
+        en: "Sad",
+        fr: "Triste",
+        gifs: gifs!["loudly-crying.gif", "cry.gif", "pleading.gif"],
+    },
+    Sample {
+        icon: "😂",
+        en: "Laugh",
+        fr: "Rire",
+        gifs: gifs!["joy.gif", "rofl.gif", "laughing.gif"],
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -165,22 +210,7 @@ pub fn ensure_root(root: &Path) -> io::Result<bool> {
         return Ok(first_run);
     }
     let emotions = if first_run {
-        let samples = if lang::system_is_french() {
-            SAMPLE_EMOTIONS_FR
-        } else {
-            SAMPLE_EMOTIONS_EN
-        };
-        let mut emotions = Vec::new();
-        for (icon, name) in samples {
-            let folder = root.join(name);
-            fs::create_dir_all(&folder)?;
-            emotions.push(EmotionEntry {
-                name: name.to_string(),
-                icon: icon.to_string(),
-                folder,
-            });
-        }
-        emotions
+        write_samples(root, lang::system_is_french())?
     } else {
         // The file was deleted: list the folders already there.
         library::scan(root)
@@ -193,6 +223,25 @@ pub fn ensure_root(root: &Path) -> io::Result<bool> {
         },
     )?;
     Ok(first_run)
+}
+
+/// Creates the sample emotions and their GIFs in a new library.
+fn write_samples(root: &Path, french: bool) -> io::Result<Vec<EmotionEntry>> {
+    let mut emotions = Vec::new();
+    for sample in SAMPLES {
+        let name = if french { sample.fr } else { sample.en };
+        let folder = root.join(name);
+        fs::create_dir_all(&folder)?;
+        for (file, bytes) in sample.gifs {
+            fs::write(folder.join(file), bytes)?;
+        }
+        emotions.push(EmotionEntry {
+            name: name.to_string(),
+            icon: sample.icon.to_string(),
+            folder,
+        });
+    }
+    Ok(emotions)
 }
 
 /// Files written before the Settings window have no list of emotions: they
@@ -456,6 +505,24 @@ fn vk_from_name(name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_the_samples() {
+        let root = std::env::temp_dir().join(format!("emogif-test-{}-samples", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let emotions = write_samples(&root, true).unwrap();
+        assert_eq!(emotions.len(), library::MAX_EMOTIONS);
+        assert_eq!(emotions[0].name, "Amour");
+        for e in &library::load(&emotions, &root) {
+            assert_eq!(e.gifs.len(), 3, "{}", e.folder.display());
+            for gif in &e.gifs {
+                let frames = crate::media::decode(gif, 160, false).unwrap();
+                assert!(frames.len() > 5, "{}", gif.display());
+                assert_eq!((frames[0].w, frames[0].h), (160, 160));
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn parses_triggers() {

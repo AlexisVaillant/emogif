@@ -4,7 +4,7 @@
 
 Your GIFs, in your own folders. No online GIF library, no account, no third-party service.
 
-- Lightweight Windows app written in Rust (a single `.exe` of about 700 KB).
+- Lightweight Windows app written in Rust: a single `.exe` of about 5 MB, sample GIFs included.
 - Animated GIFs stay animated: they are pasted as files.
 - Fully customizable: each emotion has a name, an icon (an emoji or your own image) and a folder of GIFs, anywhere on your PC.
 
@@ -16,7 +16,7 @@ Your GIFs, in your own folders. No online GIF library, no account, no third-part
 2. Put it anywhere, for example in `%LOCALAPPDATA%\Programs\Emogif\`, and run it.
 3. The Emogif icon (a smiling face in a disc) appears next to the clock. If you want Emogif to start with Windows, tick **Start with Windows** in its menu.
 
-On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions.
+On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions of 3 animated emoji each, ready to use. Add your own GIFs next to them, or replace them.
 
 **Updating:** click **Check for updates** in the icon's menu. Emogif compares its version with the latest release on GitHub and offers to open the download page. Quit Emogif, then replace `emogif.exe` with the new one. Emogif never checks on its own.
 
@@ -46,11 +46,12 @@ An emotion's first GIF sits on its axis: a straight outward gesture selects it. 
 ```
 %USERPROFILE%\Emogif\
   emogif.toml
-  Laugh\
-     laughing-cat.gif
-     rofl.gif
   Love\
+     heart-eyes.gif
+     heart-face.gif
+     red-heart.gif
   Hype\
+  OK\
   ...
 ```
 
@@ -186,4 +187,6 @@ Layout of `emogif/src`:
 
 ## License
 
-[MIT](LICENSE)
+The code is under the [MIT](LICENSE) license.
+
+The sample GIFs are animated emoji from [Noto Emoji Animation](https://googlefonts.github.io/noto-emoji-animation/) by Google, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license, resized: see [their credits](emogif/assets/samples/CREDITS.md).
