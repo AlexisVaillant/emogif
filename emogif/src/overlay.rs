@@ -39,11 +39,12 @@ use windows::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
+                CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON,
                 HWND_TOPMOST, KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSMICON, SW_HIDE,
                 SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCursorPos, SetTimer,
-                SetWindowPos, ShowWindow, TranslateMessage, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                SetWindowPos, ShowWindow, TranslateMessage, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+                WS_POPUP,
             },
         },
     },
@@ -65,7 +66,7 @@ use crate::{
     recent::Recent,
     render::{Renderer, Ring, View},
     startup,
-    tray::{Item, Tray},
+    tray::{self, Item, Tray},
     wheel,
 };
 
@@ -192,7 +193,7 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
         )?;
 
         let renderer = Renderer::new()?;
-        let icon = renderer.make_icon(GetSystemMetrics(SM_CXSMICON).max(16))?;
+        let icon = tray_icon(&renderer)?;
         let tray = Tray::new(hinst, icon, Some(tray_wndproc))?;
         let mut app = App {
             hwnd,
@@ -302,6 +303,13 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             crate::update::show_result(hwnd);
             LRESULT(0)
         }
+        WM_SETTINGCHANGE
+            if lp.0 != 0
+                && unsafe { PCWSTR(lp.0 as *const u16).to_string() }.is_ok_and(|s| s == "ImmersiveColorSet") =>
+        {
+            with_app(&mut |app| app.on_theme_changed());
+            LRESULT(0)
+        }
         _ => {
             let mut restarted = false;
             with_app(&mut |app| restarted = msg == app.tray.taskbar_created);
@@ -311,6 +319,13 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
         }
     }
+}
+
+/// Notification area icon: a white badge on a dark taskbar, a black one on a
+/// light taskbar.
+fn tray_icon(renderer: &Renderer) -> Result<HICON> {
+    let px = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
+    renderer.make_icon(px, tray::taskbar_is_light())
 }
 
 fn config_mtime(root: &Path) -> Option<SystemTime> {
@@ -595,6 +610,14 @@ impl App {
             Item::Separator,
             action(tr("Quit Emogif", "Quitter Emogif"), ID_QUIT),
         ]
+    }
+
+    /// Windows switched between light and dark mode: redraw the icon.
+    fn on_theme_changed(&mut self) {
+        match tray_icon(&self.renderer) {
+            Ok(icon) => self.tray.set_icon(icon),
+            Err(e) => log::warn!("Tray icon not redrawn: {e}"),
+        }
     }
 
     fn on_menu(&mut self, id: u32) {

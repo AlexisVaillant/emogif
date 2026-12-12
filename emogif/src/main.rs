@@ -11,10 +11,14 @@
 //!        [--snapshot <image.bmp> [--hover E] [--gif G] [--page P] [--scale S]
 //!                                [--copy-mode] [--toast]]
 //!        [--probe [N]]
+//!        [--export-icon <emogif.ico> [--white]]
 //!
 //! --library   library to use (default: %USERPROFILE%\Emogif)
 //! --snapshot  draws the wheel into a BMP file and exits (for development:
 //!             check the rendering without showing it)
+//! --export-icon writes the badge as a multi-size ICO file (black disc, or
+//!             white with --white) and exits: regenerates assets/emogif.ico,
+//!             the icon of emogif.exe
 //! --probe [N] prints every second, for N s (default 20), whether the caret
 //!             is in a text field: click around in your applications to
 //!             check the detection
@@ -109,14 +113,23 @@ fn main() {
         return;
     }
 
+    if let Some(out) = arg(&args, "--export-icon") {
+        let white = args.iter().any(|a| a == "--white");
+        if let Err(e) = export_icon(Path::new(&out), !white) {
+            eprintln!("Icon export failed: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     // A single instance: otherwise two wheels would open on top of each other
     // (e.g. started with Windows + started by hand).
     unsafe {
         let _instance = CreateMutexW(None, true, w!("Local\\Emogif.Instance"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let text = lang::tr(
-                "Emogif is already running: its 😂 icon is next to the clock.",
-                "Emogif est déjà lancé : son icône 😂 est près de l'horloge.",
+                "Emogif is already running: its icon is next to the clock.",
+                "Emogif est déjà lancé : son icône est près de l'horloge.",
             );
             MessageBoxW(None, &HSTRING::from(text), w!("Emogif"), MB_OK | MB_ICONINFORMATION);
             return;
@@ -140,6 +153,51 @@ fn main() {
     if let Err(e) = overlay::run(root, cfg) {
         logging::fatal(&e.message());
     }
+}
+
+/// Writes the badge as an ICO file holding the sizes Windows asks for, from
+/// the small icons of the taskbar to the large ones of File Explorer. Each
+/// image is a 32-bit bitmap with alpha (and an empty AND mask).
+fn export_icon(out: &Path, dark_disc: bool) -> Result<(), String> {
+    const SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
+    let r = render::Renderer::new().map_err(|e| e.to_string())?;
+    let mut images = Vec::new();
+    for px in SIZES {
+        let pixels = r.icon_pixels(px as i32, dark_disc).map_err(|e| e.to_string())?;
+        let n = px as usize;
+        let mask_row = n.div_ceil(32) * 4;
+        let mut img = Vec::with_capacity(40 + n * n * 4 + mask_row * n);
+        img.extend_from_slice(&40u32.to_le_bytes());
+        img.extend_from_slice(&px.to_le_bytes());
+        img.extend_from_slice(&(px * 2).to_le_bytes()); // color + mask
+        img.extend_from_slice(&1u16.to_le_bytes());
+        img.extend_from_slice(&32u16.to_le_bytes());
+        img.extend_from_slice(&[0u8; 24]);
+        for y in (0..n).rev() {
+            img.extend_from_slice(&pixels[y * n * 4..(y + 1) * n * 4]); // bottom-up
+        }
+        img.extend(std::iter::repeat_n(0u8, mask_row * n));
+        images.push((px, img));
+    }
+
+    let mut ico = Vec::new();
+    ico.extend_from_slice(&0u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes()); // icon
+    ico.extend_from_slice(&(images.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * images.len() as u32;
+    for (px, img) in &images {
+        let side = if *px >= 256 { 0 } else { *px as u8 }; // 0 means 256
+        ico.extend_from_slice(&[side, side, 0, 0]);
+        ico.extend_from_slice(&1u16.to_le_bytes()); // planes
+        ico.extend_from_slice(&32u16.to_le_bytes()); // bits per pixel
+        ico.extend_from_slice(&(img.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&offset.to_le_bytes());
+        offset += img.len() as u32;
+    }
+    for (_, img) in &images {
+        ico.extend_from_slice(img);
+    }
+    std::fs::write(out, ico).map_err(|e| e.to_string())
 }
 
 /// Draws the wheel and writes it as a 24-bit BMP over a gray background.

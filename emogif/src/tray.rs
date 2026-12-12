@@ -2,19 +2,22 @@
 //! dedicated hidden window receives its messages: the wheel window cannot
 //! take the focus, and a menu needs it.
 
+use std::ffi::c_void;
+
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, POINT},
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         UI::{
             Shell::{
                 NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
                 NOTIFYICONDATAW, Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, CreateWindowExW, DestroyMenu, GetCursorPos, HICON, HMENU, MF_CHECKED,
-                MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-                SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_NULL,
-                WNDCLASSW, WNDPROC, WS_OVERLAPPED,
+                AppendMenuW, CreatePopupMenu, CreateWindowExW, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU,
+                MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW,
+                RegisterWindowMessageW, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+                WINDOW_EX_STYLE, WM_NULL, WNDCLASSW, WNDPROC, WS_OVERLAPPED,
             },
         },
     },
@@ -22,6 +25,26 @@ use windows::{
 };
 
 use crate::hook::WM_EMO_TRAY;
+
+/// The taskbar uses the light theme (Settings › Personalization › Colors ›
+/// "Choose your default Windows mode"). Dark when the value is missing, as on
+/// a default Windows 11.
+pub fn taskbar_is_light() -> bool {
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    r.is_ok() && value != 0
+}
 
 /// Menu entry: text, identifier (0 = grayed title), checked, grayed,
 /// submenu.
@@ -111,6 +134,18 @@ impl Tray {
     pub fn remove(&self) {
         unsafe {
             let _ = Shell_NotifyIconW(NIM_DELETE, &self.data());
+        }
+    }
+
+    /// Replaces the icon (taskbar theme changed) and frees the old one.
+    pub fn set_icon(&mut self, icon: HICON) {
+        let old = std::mem::replace(&mut self.icon, icon);
+        let mut d = self.data();
+        d.uFlags = NIF_ICON;
+        d.hIcon = icon;
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+            let _ = DestroyIcon(old);
         }
     }
 

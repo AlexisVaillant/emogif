@@ -14,7 +14,7 @@ Your GIFs, in your own folders. No online GIF library, no account, no third-part
 
 1. Download `emogif.exe` from the [latest release](../../releases/latest).
 2. Put it anywhere, for example in `%LOCALAPPDATA%\Programs\Emogif\`, and run it.
-3. A 😂 icon appears next to the clock. If you want Emogif to start with Windows, tick **Start with Windows** in its menu.
+3. The Emogif icon (a smiling face in a disc) appears next to the clock. If you want Emogif to start with Windows, tick **Start with Windows** in its menu.
 
 On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions.
 

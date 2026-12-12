@@ -10,7 +10,8 @@ use windows::{
             Direct2D::{
                 Common::{
                     D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
-                    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
+                    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
+                    D2D1_PIXEL_FORMAT,
                 },
                 D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                 D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE,
@@ -112,7 +113,6 @@ fn utf16(s: &str) -> Vec<u16> {
 
 pub struct Renderer {
     factory: ID2D1Factory,
-    dw: IDWriteFactory,
     rt: ID2D1DCRenderTarget,
     brush: ID2D1SolidColorBrush,
     emoji: IDWriteTextFormat,
@@ -175,7 +175,6 @@ impl Renderer {
                 title: text_format(&dw, ui, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                 sub: text_format(&dw, ui, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 factory,
-                dw,
                 rt,
                 brush,
                 memdc: CreateCompatibleDC(None),
@@ -486,9 +485,52 @@ impl Renderer {
         Ok(())
     }
 
-    /// Emogif icon (😂 on a violet disc), `px` pixels wide, for the
-    /// notification area.
-    pub fn make_icon(&self, px: i32) -> Result<HICON> {
+    /// The Emogif face (two mirrored G's under two ^ eyes), as in the SVG
+    /// logo: open strokes on a 512-unit canvas.
+    /// `slit`: half the distance between the two vertical strokes (24 in
+    /// the logo, wider in small icons so that the gap stays visible).
+    fn face(&self, slit: f32) -> Result<ID2D1PathGeometry> {
+        let arc = |x, y, sweep| D2D1_ARC_SEGMENT {
+            point: p(x, y),
+            size: D2D_SIZE_F {
+                width: 200.0,
+                height: 200.0,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: sweep,
+            arcSize: D2D1_ARC_SIZE_SMALL,
+        };
+        unsafe {
+            let geom = self.factory.CreatePathGeometry()?;
+            let sink = geom.Open()?;
+            // Each half of the circle runs from the top opening down to the
+            // bottom, climbs up next to the center, then turns outwards.
+            let bottom_y = 256.0 + (200.0f32 * 200.0 - slit * slit).sqrt();
+            for (top_x, bottom_x, bar_x, sweep) in [
+                (214.42, 256.0 - slit, 150.0, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE),
+                (297.58, 256.0 + slit, 362.0, D2D1_SWEEP_DIRECTION_CLOCKWISE),
+            ] {
+                sink.BeginFigure(p(top_x, 60.37), D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.AddArc(&arc(bottom_x, bottom_y, sweep));
+                sink.AddLine(p(bottom_x, 330.0));
+                sink.AddLine(p(bar_x, 330.0));
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            for x in [184.0, 328.0] {
+                sink.BeginFigure(p(x - 38.0, 210.0), D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.AddLine(p(x, 162.0));
+                sink.AddLine(p(x + 38.0, 210.0));
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close()?;
+            Ok(geom)
+        }
+    }
+
+    /// Emogif badge (the face inside a disc of the opposite color), `px`
+    /// pixels wide: top-down BGRA, non-premultiplied alpha. `dark_disc`:
+    /// black disc and white face, for light backgrounds.
+    pub fn icon_pixels(&self, px: i32, dark_disc: bool) -> Result<Vec<u8>> {
         unsafe {
             let dc = CreateCompatibleDC(None);
             let bmi = BITMAPINFO {
@@ -507,7 +549,7 @@ impl Renderer {
             let dib = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
             let old = SelectObject(dc, dib.into());
 
-            // Draw on a 32-DIP canvas, whatever the size.
+            // Draw on the 512-unit canvas of the SVG logo, whatever the size.
             let rt = self.factory.CreateDCRenderTarget(&RT_PROPS)?;
             rt.BindDC(
                 dc,
@@ -518,32 +560,43 @@ impl Renderer {
                     bottom: px,
                 },
             )?;
-            rt.SetDpi(96.0 * px as f32 / 32.0, 96.0 * px as f32 / 32.0);
-            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let brush = rt.CreateSolidColorBrush(&ACCENT, None)?;
-            let emoji = text_format(&self.dw, w!("Segoe UI Emoji"), 19.0, DWRITE_FONT_WEIGHT_NORMAL)?;
+            let dpi = 96.0 * px as f32 / 512.0;
+            rt.SetDpi(dpi, dpi);
+            let (black, white) = (rgba(0.0, 0.0, 0.0, 1.0), rgba(1.0, 1.0, 1.0, 1.0));
+            let (disc, ink) = if dark_disc { (black, white) } else { (white, black) };
+            let disc_brush = rt.CreateSolidColorBrush(&disc, None)?;
+            let ink_brush = rt.CreateSolidColorBrush(&ink, None)?;
+            // Stroke of the logo (28), thickened in small icons to stay
+            // above about 1.25 pixel instead of turning into a blur.
+            let stroke = (640.0 / px as f32).max(28.0);
+            let face = self.face(stroke.max(24.0))?;
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             rt.FillEllipse(
                 &D2D1_ELLIPSE {
-                    point: p(16.0, 16.0),
-                    radiusX: 15.5,
-                    radiusY: 15.5,
+                    point: p(256.0, 256.0),
+                    radiusX: 256.0,
+                    radiusY: 256.0,
                 },
-                &brush,
+                &disc_brush,
             );
-            rt.DrawText(
-                &utf16("😂"),
-                &emoji,
-                &rect_at(16.0, 17.0, 32.0, 32.0),
-                &brush,
-                D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-                DWRITE_MEASURING_MODE_NATURAL,
-            );
+            // Face scaled so that the margin between its circle and the edge
+            // of the disc equals the stroke width (outer edge 200 + stroke/2).
+            let s = 256.0 / (200.0 + 1.5 * stroke);
+            rt.SetTransform(&Matrix3x2 {
+                M11: s,
+                M12: 0.0,
+                M21: 0.0,
+                M22: s,
+                M31: 256.0 * (1.0 - s),
+                M32: 256.0 * (1.0 - s),
+            });
+            // Default stroke style: flat caps and miter joins, as in the SVG.
+            rt.DrawGeometry(&face, &ink_brush, stroke, None);
             rt.EndDraw(None, None)?;
 
             // Icons expect non-premultiplied alpha.
-            let pixels = std::slice::from_raw_parts_mut(bits as *mut u8, (px * px * 4) as usize);
+            let mut pixels = std::slice::from_raw_parts(bits as *const u8, (px * px * 4) as usize).to_vec();
             for p in pixels.as_chunks_mut::<4>().0 {
                 let a = p[3] as u32;
                 if a > 0 && a < 255 {
@@ -553,6 +606,31 @@ impl Renderer {
                 }
             }
             SelectObject(dc, old);
+            let _ = DeleteObject(dib.into());
+            let _ = DeleteDC(dc);
+            Ok(pixels)
+        }
+    }
+
+    /// Emogif badge as an icon, `px` pixels wide, for the notification area.
+    pub fn make_icon(&self, px: i32, dark_disc: bool) -> Result<HICON> {
+        let pixels = self.icon_pixels(px, dark_disc)?;
+        unsafe {
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: px,
+                    biHeight: -px,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut c_void = null_mut();
+            let dib = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
             let mask = CreateBitmap(px, px, 1, 1, None);
             let icon = CreateIconIndirect(&ICONINFO {
                 fIcon: true.into(),
@@ -563,7 +641,6 @@ impl Renderer {
             });
             let _ = DeleteObject(mask.into());
             let _ = DeleteObject(dib.into());
-            let _ = DeleteDC(dc);
             icon
         }
     }
