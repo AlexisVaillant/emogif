@@ -2,6 +2,8 @@
 name = "emogif"
 version = "0.1.0"
 edition = "2024"
+# Oldest Rust that builds Emogif (let chains, slice::as_chunks); checked in CI.
+rust-version = "1.88"
 
 [dependencies]
 gif = "0.14.2"
