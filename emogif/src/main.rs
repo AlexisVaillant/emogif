@@ -24,6 +24,7 @@ mod hook;
 mod importer;
 mod lang;
 mod library;
+mod logging;
 mod media;
 mod overlay;
 mod paste;
@@ -61,11 +62,17 @@ fn main() {
         // Lancée depuis un terminal : on y écrit le journal.
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
+    // Langue de Windows en attendant la configuration (messages d'erreur).
+    lang::set(lang::Language::Auto);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = arg(&args, "--library").map(PathBuf::from).unwrap_or_else(config::default_root);
-    if let Err(e) = config::ensure_root(&root) {
-        eprintln!("Impossible de préparer {} : {e}", root.display());
-        std::process::exit(1);
+    let first_run = match config::ensure_root(&root) {
+        Ok(first_run) => first_run,
+        Err(e) => logging::fatal(&format!("{} : {e}", root.display())),
+    };
+    logging::init(&root);
+    if first_run {
+        log::info!("Bibliothèque créée : {}", root.display());
     }
     let cfg = config::load(&root);
     lang::set(cfg.language);
@@ -114,15 +121,14 @@ fn main() {
     }
 
     let emotions = library::load(&root);
-    println!("Emogif — bibliothèque : {}", root.display());
+    log::info!("Emogif {} — bibliothèque : {}", env!("CARGO_PKG_VERSION"), root.display());
     for e in &emotions {
-        println!("  {} {:<12} {} GIF(s)", e.emoji.as_deref().unwrap_or("·"), e.label, e.gifs.len());
+        log::info!("  {} {:<12} {} GIF(s)", e.emoji.as_deref().unwrap_or("·"), e.label, e.gifs.len());
     }
-    println!("Maintiens {} pour ouvrir la roue. Menu et Quitter : icône 😂 près de l'horloge.", cfg.trigger_text);
+    log::info!("Déclencheur : {}", cfg.trigger_text);
 
     if let Err(e) = overlay::run(root, cfg) {
-        eprintln!("Erreur : {e}");
-        std::process::exit(1);
+        logging::fatal(&e.message());
     }
 }
 

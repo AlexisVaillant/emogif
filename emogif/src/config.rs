@@ -124,8 +124,9 @@ pub fn default_root() -> PathBuf {
     PathBuf::from(home).join("Emogif")
 }
 
-/// Crée la bibliothèque et sa configuration au premier lancement.
-pub fn ensure_root(root: &Path) -> io::Result<()> {
+/// Crée la bibliothèque et sa configuration au premier lancement ; `true`
+/// si elle vient d'être créée.
+pub fn ensure_root(root: &Path) -> io::Result<bool> {
     let first_run = !root.exists();
     let french = lang::system_is_french();
     fs::create_dir_all(root)?;
@@ -137,9 +138,8 @@ pub fn ensure_root(root: &Path) -> io::Result<()> {
         for name in if french { SAMPLE_EMOTIONS_FR } else { SAMPLE_EMOTIONS_EN } {
             fs::create_dir_all(root.join(name))?;
         }
-        println!("Bibliothèque créée : {}", root.display());
     }
-    Ok(())
+    Ok(first_run)
 }
 
 pub fn load(root: &Path) -> Config {
@@ -148,7 +148,7 @@ pub fn load(root: &Path) -> Config {
         .and_then(|s| match toml::from_str(&s) {
             Ok(c) => Some(c),
             Err(e) => {
-                eprintln!("emogif.toml invalide, valeurs par défaut utilisées : {e}");
+                log::warn!("emogif.toml invalide, valeurs par défaut utilisées : {e}");
                 None
             }
         })
@@ -157,7 +157,7 @@ pub fn load(root: &Path) -> Config {
     match parse_trigger(&text) {
         Ok(trigger) => Config { trigger, trigger_text: text, outside_text: file.outside_text, language: file.language },
         Err(e) => {
-            eprintln!("Raccourci « {text} » invalide ({e}), « {DEFAULT_TRIGGER} » utilisé.");
+            log::warn!("Raccourci « {text} » invalide ({e}), « {DEFAULT_TRIGGER} » utilisé.");
             Config {
                 trigger: parse_trigger(DEFAULT_TRIGGER).unwrap(),
                 trigger_text: DEFAULT_TRIGGER.into(),

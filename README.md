@@ -90,7 +90,8 @@ Emogif does things that antivirus software keeps an eye on. Here they are, and w
 | Writes to `HKCU\...\Run` | only if you tick "Start with Windows" |
 
 - **No administrator rights**, no telemetry, no network connection other than the GIF downloads you ask for.
-- Emogif's data stays in `%USERPROFILE%\Emogif`: your GIFs, `emogif.toml`, and `.emogif\recent.toml`, the list of recently used GIFs.
+- Emogif's data stays in `%USERPROFILE%\Emogif`: your GIFs, `emogif.toml`, `.emogif\recent.toml` (the list of recently used GIFs) and `.emogif\emogif.log`.
+- **The log** (`.emogif\emogif.log`, 1 MB at most, the previous one is kept as `emogif.old.log`) records Emogif's own activity to help diagnose problems: GIFs chosen, text field detection, errors. It never records what you type. If Emogif hits an error it cannot recover from, it says so in a message box and writes the details there.
 
 **Limitation:** Windows does not allow simulating keystrokes into an app running as administrator. In that case, press Ctrl+V yourself.
 
@@ -128,7 +129,7 @@ Development options:
 | `--probe 20` | print every second, for 20 s, whether the cursor is in a text field |
 | `--snapshot wheel.bmp --hover 2 --gif 1` | render the wheel to an image without showing it |
 
-When started from a terminal, Emogif writes its log there.
+Emogif writes its log to `%USERPROFILE%\Emogif\.emogif\emogif.log`, and also to the terminal when started from one.
 
 Layout of `emogif/src`:
 
@@ -146,6 +147,8 @@ Layout of `emogif/src`:
 | `tray.rs` | tray icon and menu |
 | `startup.rs` | start with Windows |
 | `config.rs` | configuration |
+| `lang.rs` | interface language |
+| `logging.rs` | log file and fatal errors |
 
 ## License
 

@@ -50,7 +50,7 @@ pub fn load(root: &Path) -> Vec<Emotion> {
     dirs.sort_by(|a, b| (a.0.unwrap_or(u32::MAX), &a.1).cmp(&(b.0.unwrap_or(u32::MAX), &b.1)));
 
     if dirs.len() > MAX_EMOTIONS {
-        eprintln!(
+        log::warn!(
             "{} émotions trouvées : seules les {MAX_EMOTIONS} premières sont affichées pour l'instant.",
             dirs.len()
         );

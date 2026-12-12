@@ -227,7 +227,7 @@ fn restore_clipboard(saved: &[(u32, Vec<u8>)]) -> Result<(), String> {
         let _ = EmptyClipboard();
         for (fmt, bytes) in saved {
             if let Err(e) = put(*fmt, bytes) {
-                eprintln!("  (format {fmt} non restauré : {e})");
+                log::warn!("Presse-papier : format {fmt} non restauré ({e})");
             }
         }
         let _ = CloseClipboard();

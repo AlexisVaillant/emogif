@@ -8,6 +8,7 @@
 use std::sync::{
     RwLock,
     atomic::{AtomicBool, AtomicIsize, Ordering::SeqCst},
+    mpsc,
 };
 
 use windows::Win32::{
@@ -20,7 +21,8 @@ use windows::Win32::{
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-            LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostMessageW, SetWindowsHookExW, WH_KEYBOARD_LL,
+            LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostMessageW, SetWindowsHookExW,
+            UnhookWindowsHookEx, WH_KEYBOARD_LL,
             WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
             WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
             WM_XBUTTONDOWN, WM_XBUTTONUP,
@@ -28,7 +30,10 @@ use windows::Win32::{
     },
 };
 
-use crate::config::{KeyTrigger, MouseButton, Trigger};
+use crate::{
+    config::{KeyTrigger, MouseButton, Trigger},
+    lang::tr,
+};
 
 pub const WM_EMO_OPEN: u32 = WM_APP + 1;
 pub const WM_EMO_RELEASE: u32 = WM_APP + 2;
@@ -65,22 +70,47 @@ fn trigger() -> Option<Trigger> {
     TRIGGER.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-pub fn start(trigger: Trigger) {
+/// Installe les hooks sur leur thread et attend le résultat : sans eux, la
+/// roue ne peut pas s'ouvrir, l'appelant doit le dire à l'utilisateur.
+pub fn start(trigger: Trigger) -> Result<(), String> {
     set_trigger(trigger);
+    let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("emogif-hooks".into())
-        .spawn(|| unsafe {
-            let hinst = HINSTANCE(GetModuleHandleW(None).expect("GetModuleHandleW").0);
-            let _kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), Some(hinst), 0)
-                .expect("installation du hook clavier");
-            let _ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(hinst), 0)
-                .expect("installation du hook souris");
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                DispatchMessageW(&msg);
+        .spawn(move || {
+            let installed = install();
+            let ok = installed.is_ok();
+            let _ = tx.send(installed);
+            if ok {
+                // Les hooks sont appelés depuis la boucle de messages de
+                // leur thread.
+                let mut msg = MSG::default();
+                unsafe {
+                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                }
             }
         })
-        .expect("thread des hooks");
+        .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?.map_err(|e| {
+        tr(
+            format!("could not intercept the keyboard and mouse ({})", e.message()),
+            format!("impossible d'intercepter le clavier et la souris ({})", e.message()),
+        )
+    })
+}
+
+fn install() -> windows::core::Result<()> {
+    unsafe {
+        let hinst = HINSTANCE(GetModuleHandleW(None)?.0);
+        let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), Some(hinst), 0)?;
+        if let Err(e) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(hinst), 0) {
+            let _ = UnhookWindowsHookEx(kb);
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 fn post(msg: u32, w: usize, l: isize) {

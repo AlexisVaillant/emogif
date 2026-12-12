@@ -54,11 +54,11 @@ impl FocusProbe {
             .spawn(move || {
                 let uia = init_uia();
                 if let Err(e) = &uia {
-                    eprintln!("UI Automation indisponible ({e}) : détection limitée.");
+                    log::warn!("UI Automation indisponible ({e}) : détection limitée.");
                 }
                 for request_id in rx {
                     let v = detect(uia.as_ref().ok());
-                    println!("  zone de texte : {} — {}", if v.is_text { "oui" } else { "non" }, v.detail);
+                    log::info!("Zone de texte : {} — {}", if v.is_text { "oui" } else { "non" }, v.detail);
                     unsafe {
                         let _ = PostMessageW(
                             Some(HWND(hwnd as *mut _)),

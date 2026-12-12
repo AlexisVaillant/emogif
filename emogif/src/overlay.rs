@@ -29,7 +29,7 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Foundation::{E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::{
             Direct2D::ID2D1Bitmap,
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
@@ -234,7 +234,16 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
         APP.with(|a| *a.borrow_mut() = Some(app));
 
         hook::OVERLAY.store(hwnd.0 as isize, SeqCst);
-        hook::start(trigger);
+        if let Err(e) = hook::start(trigger) {
+            // Sans hooks, la roue ne s'ouvrirait jamais : on s'arrête et
+            // l'appelant prévient l'utilisateur.
+            APP.with(|a| {
+                if let Some(app) = a.borrow_mut().as_mut() {
+                    app.tray.remove();
+                }
+            });
+            return Err(windows::core::Error::new(E_FAIL, e));
+        }
         SetTimer(Some(hwnd), CONFIG_TIMER, CONFIG_CHECK_MS, None);
 
         let mut msg = MSG::default();
@@ -455,7 +464,7 @@ impl App {
                         changed = true;
                     }
                     Err(e) => {
-                        eprintln!("GIF illisible {} : {e}", d.path.display());
+                        log::warn!("GIF illisible {} : {e}", d.path.display());
                         self.thumbs_failed.insert(d.path);
                     }
                 }
@@ -613,11 +622,11 @@ impl App {
         for r in results {
             match r {
                 Ok((emotion, file)) => {
-                    println!("GIF ajouté : {emotion} ← {file}");
+                    log::info!("GIF ajouté : {emotion} ← {file}");
                     self.tray.notify(tr("GIF added", "GIF ajouté"), &format!("{file} → {emotion}"), false);
                 }
                 Err(e) => {
-                    eprintln!("Ajout impossible : {e}");
+                    log::warn!("Ajout impossible : {e}");
                     self.tray.notify(tr("GIF not added", "GIF non ajouté"), &e, true);
                 }
             }
@@ -646,7 +655,7 @@ impl App {
         self.trigger_text = cfg.trigger_text.clone();
         lang::set(cfg.language);
         hook::set_trigger(cfg.trigger);
-        println!("Configuration rechargée : {} · hors zone de texte : {:?}", cfg.trigger_text, cfg.outside_text);
+        log::info!("Configuration rechargée : {} · hors zone de texte : {:?}", cfg.trigger_text, cfg.outside_text);
         self.tray.notify(
             tr("Settings reloaded", "Configuration rechargée"),
             &tr(format!("Shortcut: {}", cfg.trigger_text), format!("Raccourci : {}", cfg.trigger_text)),
@@ -683,7 +692,7 @@ impl App {
         }
         if self.focus == Focus::Pending {
             // Trop lent (application occupée ?) : prudence, pas de collage.
-            println!("  zone de texte : pas de réponse à temps");
+            log::info!("Zone de texte : pas de réponse à temps");
             self.focus_gen += 1; // le verdict tardif sera ignoré
             self.apply_focus(false);
         }
@@ -732,7 +741,7 @@ impl App {
     fn show_toast(&mut self, text: &str) {
         let result = self.renderer.draw_toast(text).and_then(|_| self.renderer.present(self.hwnd, self.origin));
         if let Err(e) = result {
-            eprintln!("Rendu impossible : {e}");
+            log::error!("Rendu impossible : {e}");
             return;
         }
         unsafe {
@@ -771,7 +780,7 @@ impl App {
             let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
             self.scale = dpi_x as f32 / 96.0;
             if let Err(e) = self.renderer.ensure_size(self.scale) {
-                eprintln!("Rendu impossible : {e}");
+                log::error!("Rendu impossible : {e}");
                 return;
             }
 
@@ -878,7 +887,7 @@ impl App {
         });
         let result = self.renderer.draw(&view).and_then(|_| self.renderer.present(self.hwnd, self.origin));
         if let Err(e) = result {
-            eprintln!("Rendu impossible : {e}");
+            log::error!("Rendu impossible : {e}");
         }
     }
 
@@ -907,7 +916,7 @@ impl App {
         match gif {
             Some(p) => self.commit_gif(e, p),
             None => {
-                println!("{} : dossier vide, rien à coller.", emo.title());
+                log::info!("{} : dossier vide, rien à coller.", emo.title());
                 self.close();
             }
         }
@@ -916,7 +925,7 @@ impl App {
     fn commit_gif(&mut self, e: usize, path: PathBuf) {
         let emo = &self.emotions[e];
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        println!("{} {} → {file}", emo.emoji.as_deref().unwrap_or(""), emo.title());
+        log::info!("GIF choisi : {} {} → {file}", emo.emoji.as_deref().unwrap_or(""), emo.title());
         let dir = emo.dir_name.clone();
         self.recent.set(&self.root, &dir, &file);
         self.close();
@@ -930,13 +939,13 @@ impl App {
             Focus::Text => {
                 std::thread::spawn(move || {
                     if let Err(e) = paste::paste_file(&path) {
-                        eprintln!("Collage impossible : {e}");
+                        log::error!("Collage impossible : {e}");
                     }
                 });
             }
             Focus::NotText => match paste::copy_file(&path) {
                 Ok(()) => self.show_toast(copied_toast()),
-                Err(e) => eprintln!("Copie impossible : {e}"),
+                Err(e) => log::error!("Copie impossible : {e}"),
             },
             Focus::Pending => {
                 self.pending_commit = Some(path);

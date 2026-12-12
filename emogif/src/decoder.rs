@@ -17,6 +17,7 @@ use windows::Win32::{
 
 use crate::{
     hook::WM_EMO_DECODED,
+    logging,
     media::{self, Frame},
 };
 
@@ -24,8 +25,8 @@ use crate::{
 /// ou d'Internet, et un bug de décodage sur un seul GIF ne doit pas priver
 /// la roue de miniatures jusqu'au redémarrage.
 fn decode_safely(path: &Path, first_only: bool) -> Result<Vec<Frame>, String> {
-    std::panic::catch_unwind(|| media::decode(path, media::MAX_SIDE, first_only))
-        .unwrap_or_else(|_| Err("erreur interne de décodage".into()))
+    logging::catch_panic(|| media::decode(path, media::MAX_SIDE, first_only))
+        .unwrap_or_else(|| Err("erreur interne de décodage".into()))
 }
 
 pub struct Done {

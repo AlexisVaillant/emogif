@@ -29,7 +29,7 @@ impl Recent {
         let result = fs::create_dir_all(path.parent().unwrap())
             .and_then(|_| fs::write(&path, toml::to_string(self).unwrap_or_default()));
         if let Err(e) = result {
-            eprintln!("Impossible d'enregistrer {} : {e}", path.display());
+            log::warn!("Impossible d'enregistrer {} : {e}", path.display());
         }
     }
 }
