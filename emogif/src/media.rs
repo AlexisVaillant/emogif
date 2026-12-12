@@ -14,6 +14,9 @@ use gif::{ColorOutput, DecodeOptions, DisposalMethod};
 pub const MAX_SIDE: u32 = 192;
 /// Garde-fou mémoire pour les très longs GIFs.
 const MAX_FRAMES: usize = 400;
+/// Garde-fou mémoire pour les GIFs géants ou corrompus : l'en-tête peut
+/// annoncer jusqu'à 65535 × 65535 pixels (17 Go de canevas).
+const MAX_CANVAS_PX: usize = 4096 * 4096;
 
 pub struct Frame {
     pub w: u32,
@@ -32,6 +35,9 @@ pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>
     let (w, h) = (dec.width() as usize, dec.height() as usize);
     if w == 0 || h == 0 {
         return Err("GIF vide".into());
+    }
+    if w * h > MAX_CANVAS_PX {
+        return Err(format!("GIF trop grand ({w} × {h})"));
     }
 
     let mut canvas = vec![0u8; w * h * 4];
@@ -61,9 +67,11 @@ pub fn decode(path: &Path, max_side: u32, first_only: bool) -> Result<Vec<Frame>
 
         match f.dispose {
             DisposalMethod::Background => {
-                for y in ft..(ft + fh).min(h) {
-                    let row = y * w;
-                    canvas[(row + fl) * 4..(row + (fl + fw).min(w)) * 4].fill(0);
+                // Une image peut déborder du canevas, voire être placée
+                // entièrement hors de lui (fichier mal formé) : on borne.
+                let (x0, x1) = (fl.min(w), (fl + fw).min(w));
+                for y in ft.min(h)..(ft + fh).min(h) {
+                    canvas[(y * w + x0) * 4..(y * w + x1) * 4].fill(0);
                 }
             }
             DisposalMethod::Previous => {
@@ -127,5 +135,58 @@ mod tests {
         let f = shrink(&rgba, 2, 2, 1, 50);
         assert_eq!((f.w, f.h), (1, 1));
         assert_eq!(f.bgra[3], 95); // (255 + 128) / 4
+    }
+
+    /// Écrit un GIF de test : canevas `w × h`, une image 2 × 2 opaque par
+    /// position `(left, top)` donnée.
+    fn write_gif(name: &str, w: u16, h: u16, frames: &[(u16, u16)], dispose: DisposalMethod) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("emogif-test-{}-{name}.gif", std::process::id()));
+        let file = File::create(&path).unwrap();
+        let mut enc = gif::Encoder::new(file, w, h, &[0, 0, 0, 255, 0, 0]).unwrap();
+        for &(left, top) in frames {
+            let frame = gif::Frame {
+                left,
+                top,
+                width: 2,
+                height: 2,
+                dispose,
+                buffer: std::borrow::Cow::Owned(vec![1; 4]),
+                ..Default::default()
+            };
+            enc.write_frame(&frame).unwrap();
+        }
+        path
+    }
+
+    #[test]
+    fn tolerates_frames_outside_the_canvas() {
+        // Fichier mal formé : images placées au-delà du canevas 4 × 4, qui
+        // faisaient paniquer l'effacement « Background ».
+        for dispose in [DisposalMethod::Background, DisposalMethod::Previous, DisposalMethod::Keep] {
+            let path = write_gif("outside", 4, 4, &[(10, 0), (3, 3), (0, 10), (60000, 60000)], dispose);
+            let frames = decode(&path, MAX_SIDE, false);
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(frames.map(|f| f.len()), Ok(4), "{dispose:?}");
+        }
+    }
+
+    #[test]
+    fn background_disposal_clears_only_the_frame() {
+        // Image 1 en (0, 0), effacée ; image 2 en (2, 2) : à la fin, seul le
+        // coin bas-droit est rouge.
+        let path = write_gif("clear", 4, 4, &[(0, 0), (2, 2)], DisposalMethod::Background);
+        let frames = decode(&path, MAX_SIDE, false).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let alpha = |f: &Frame, x: usize, y: usize| f.bgra[(y * 4 + x) * 4 + 3];
+        assert_eq!((alpha(&frames[0], 0, 0), alpha(&frames[0], 3, 3)), (255, 0));
+        assert_eq!((alpha(&frames[1], 0, 0), alpha(&frames[1], 3, 3)), (0, 255));
+    }
+
+    #[test]
+    fn rejects_huge_canvas_without_allocating() {
+        let path = write_gif("huge", 65535, 65535, &[(0, 0)], DisposalMethod::Keep);
+        let result = decode(&path, MAX_SIDE, true);
+        let _ = std::fs::remove_file(&path);
+        assert!(result.is_err_and(|e| e.contains("trop grand")));
     }
 }

@@ -5,7 +5,7 @@
 //! fenêtre est réveillée par un message.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
 };
@@ -19,6 +19,14 @@ use crate::{
     hook::WM_EMO_DECODED,
     media::{self, Frame},
 };
+
+/// Décode sans jamais tuer le thread : les fichiers viennent de l'utilisateur
+/// ou d'Internet, et un bug de décodage sur un seul GIF ne doit pas priver
+/// la roue de miniatures jusqu'au redémarrage.
+fn decode_safely(path: &Path, first_only: bool) -> Result<Vec<Frame>, String> {
+    std::panic::catch_unwind(|| media::decode(path, media::MAX_SIDE, first_only))
+        .unwrap_or_else(|_| Err("erreur interne de décodage".into()))
+}
 
 pub struct Done {
     pub path: PathBuf,
@@ -52,7 +60,7 @@ impl Decoder {
                         if anim && wanted.lock().unwrap().as_ref() != Some(&path) {
                             continue;
                         }
-                        let frames = media::decode(&path, media::MAX_SIDE, !anim);
+                        let frames = decode_safely(&path, !anim);
                         done.lock().unwrap().push(Done { path, anim, frames });
                         unsafe {
                             let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_EMO_DECODED, WPARAM(0), LPARAM(0));
