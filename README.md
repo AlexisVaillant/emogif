@@ -18,6 +18,8 @@ Your GIFs, in your own folders. No online GIF library, no account, no third-part
 
 On first launch, Emogif creates your library in `%USERPROFILE%\Emogif`, with 8 sample emotions.
 
+**Updating:** click **Check for updates** in the icon's menu. Emogif compares its version with the latest release on GitHub and offers to open the download page. Quit Emogif, then replace `emogif.exe` with the new one. Emogif never checks on its own.
+
 > Windows may show "Windows protected your PC" for a recent app: this is the SmartScreen warning, which fades over time. See [Verifying a download](#verifying-a-download).
 
 ## Usage
@@ -87,9 +89,10 @@ Emogif does things that antivirus software keeps an eye on. Here they are, and w
 | Uses the clipboard | to hold the GIF while pasting, then **restore** your previous content |
 | Queries Windows accessibility (UI Automation) | to know whether the cursor is in a text field |
 | Downloads a file | only when you click "Add the copied GIF", from the URL you copied |
+| Connects to GitHub (`api.github.com`) | only when you click "Check for updates", to read the number of the latest version |
 | Writes to `HKCU\...\Run` | only if you tick "Start with Windows" |
 
-- **No administrator rights**, no telemetry, no network connection other than the GIF downloads you ask for.
+- **No administrator rights**, no telemetry, no network connection other than the GIF downloads and update checks you ask for.
 - Emogif's data stays in `%USERPROFILE%\Emogif`: your GIFs, `emogif.toml`, `.emogif\recent.toml` (the list of recently used GIFs) and `.emogif\emogif.log`.
 - **The log** (`.emogif\emogif.log`, 1 MB at most, the previous one is kept as `emogif.old.log`) records Emogif's own activity to help diagnose problems: GIFs chosen, text field detection, errors. It never records what you type. If Emogif hits an error it cannot recover from, it says so in a message box and writes the details there.
 
@@ -146,6 +149,7 @@ Layout of `emogif/src`:
 | `importer.rs` | adding GIFs from the clipboard |
 | `tray.rs` | tray icon and menu |
 | `startup.rs` | start with Windows |
+| `update.rs` | "Check for updates" |
 | `config.rs` | configuration |
 | `lang.rs` | interface language |
 | `logging.rs` | log file and fatal errors |

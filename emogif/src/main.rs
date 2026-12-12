@@ -35,6 +35,7 @@ mod recent;
 mod render;
 mod startup;
 mod tray;
+mod update;
 mod wheel;
 
 use std::path::{Path, PathBuf};

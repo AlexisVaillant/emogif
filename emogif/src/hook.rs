@@ -45,6 +45,8 @@ pub const WM_EMO_FOCUS: u32 = WM_APP + 9;
 pub const WM_EMO_TRAY: u32 = WM_APP + 10;
 /// A GIF import finished (download complete).
 pub const WM_EMO_ADDED: u32 = WM_APP + 11;
+/// An update check finished.
+pub const WM_EMO_UPDATE: u32 = WM_APP + 12;
 
 /// Wheel window, which receives the messages.
 pub static OVERLAY: AtomicIsize = AtomicIsize::new(0);

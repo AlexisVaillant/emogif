@@ -88,6 +88,7 @@ const ID_OPEN_FOLDER: u32 = 1;
 const ID_EDIT_CONFIG: u32 = 2;
 const ID_STARTUP: u32 = 3;
 const ID_QUIT: u32 = 4;
+const ID_CHECK_UPDATES: u32 = 5;
 /// + emotion index.
 const ID_ADD_TO: u32 = 100;
 
@@ -294,6 +295,11 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
         }
         WM_EMO_ADDED => {
             with_app(&mut |app| app.on_added());
+            LRESULT(0)
+        }
+        // A dialog box (modal loop): the state is not borrowed.
+        hook::WM_EMO_UPDATE => {
+            crate::update::show_result(hwnd);
             LRESULT(0)
         }
         _ => {
@@ -585,6 +591,7 @@ impl App {
                 checked: startup::is_enabled(),
                 enabled: true,
             },
+            action(tr("Check for updates", "Rechercher des mises à jour"), ID_CHECK_UPDATES),
             Item::Separator,
             action(tr("Quit Emogif", "Quitter Emogif"), ID_QUIT),
         ]
@@ -639,6 +646,7 @@ impl App {
                     ),
                 }
             }
+            ID_CHECK_UPDATES => crate::update::check_in_background(self.tray.hwnd, hook::WM_EMO_UPDATE),
             ID_QUIT => {
                 self.tray.remove();
                 unsafe { PostQuitMessage(0) };
