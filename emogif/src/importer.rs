@@ -56,12 +56,20 @@ pub fn from_clipboard() -> Option<Source> {
                 let mut buf = [0u16; 1024];
                 let len = DragQueryFileW(drop, i, Some(&mut buf)) as usize;
                 let p = PathBuf::from(String::from_utf16_lossy(&buf[..len]));
-                p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gif")).then_some(Source::File(p))
+                p.extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("gif"))
+                    .then_some(Source::File(p))
             })
         });
         let text = || {
             let bytes = read_global(CF_UNICODETEXT)?;
-            let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            let units: Vec<u16> = bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&u| u != 0)
+                .collect();
             let s = String::from_utf16_lossy(&units);
             let s = s.trim();
             is_url(s).then(|| Source::Url(s.to_string()))
@@ -152,11 +160,28 @@ fn describe_kind(kind: &str) -> &str {
 fn name_from_url(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or(url);
     let last = percent_decode(path.rsplit('/').next().unwrap_or(""));
-    let stem = last.strip_suffix(".gif").or_else(|| last.strip_suffix(".GIF")).unwrap_or(&last);
-    let stem: String = stem.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
-    let generic = ["giphy", "tenor", "source", "image", "download", "media", "original", "raw"];
+    let stem = last
+        .strip_suffix(".gif")
+        .or_else(|| last.strip_suffix(".GIF"))
+        .unwrap_or(&last);
+    let stem: String = stem
+        .chars()
+        .map(|c| {
+            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let generic = [
+        "giphy", "tenor", "source", "image", "download", "media", "original", "raw",
+    ];
     if stem.chars().count() < 3 || generic.contains(&stem.to_lowercase().as_str()) || stem.contains('.') {
-        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         format!("gif-{secs}.gif")
     } else {
         format!("{stem}.gif")
@@ -170,7 +195,9 @@ fn percent_decode(s: &str) -> String {
     while i < b.len() {
         if b[i] == b'%'
             && i + 2 < b.len()
-            && let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok())
+            && let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             out.push(v);
             i += 3;
@@ -202,7 +229,10 @@ pub fn add(source: &Source, dir: &Path) -> Result<PathBuf, String> {
             let head = fs::read(src).map_err(|e| e.to_string())?;
             if sniff(&head) != "GIF" {
                 let kind = describe_kind(sniff(&head));
-                return Err(tr(format!("this file is not a GIF ({kind})"), format!("ce fichier n'est pas un GIF ({kind})")));
+                return Err(tr(
+                    format!("this file is not a GIF ({kind})"),
+                    format!("ce fichier n'est pas un GIF ({kind})"),
+                ));
             }
             let name = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let dest = unique(dir, &name);
@@ -220,14 +250,22 @@ pub fn add(source: &Source, dir: &Path) -> Result<PathBuf, String> {
                     0,
                     None,
                 )
-                .map_err(|e| tr(format!("download failed: {}", e.message()), format!("téléchargement impossible : {}", e.message())))?;
+                .map_err(|e| {
+                    tr(
+                        format!("download failed: {}", e.message()),
+                        format!("téléchargement impossible : {}", e.message()),
+                    )
+                })?;
             }
             let head = fs::read(&part).map_err(|e| e.to_string())?;
             let kind = sniff(&head);
             if kind != "GIF" {
                 let _ = fs::remove_file(&part);
                 let kind = describe_kind(kind);
-                return Err(tr(format!("this is not a GIF but {kind}"), format!("ce n'est pas un GIF mais {kind}")));
+                return Err(tr(
+                    format!("this is not a GIF but {kind}"),
+                    format!("ce n'est pas un GIF mais {kind}"),
+                ));
             }
             let dest = unique(dir, &name_from_url(url));
             fs::rename(&part, &dest).map_err(|e| e.to_string())?;
@@ -244,8 +282,14 @@ mod tests {
     fn finds_image_url_in_copied_html() {
         let html = r#"Version:0.9
 <html><body><!--StartFragment--><img alt="lol" src="https://media.tenor.com/abc/rire-fou.gif?x=1&amp;y=2"><!--EndFragment-->"#;
-        assert_eq!(img_src(html).as_deref(), Some("https://media.tenor.com/abc/rire-fou.gif?x=1&y=2"));
-        assert_eq!(img_src("<IMG SRC='http://a.b/c.gif'>").as_deref(), Some("http://a.b/c.gif"));
+        assert_eq!(
+            img_src(html).as_deref(),
+            Some("https://media.tenor.com/abc/rire-fou.gif?x=1&y=2")
+        );
+        assert_eq!(
+            img_src("<IMG SRC='http://a.b/c.gif'>").as_deref(),
+            Some("http://a.b/c.gif")
+        );
         assert_eq!(img_src("<img src=\"data:image/gif;base64,xx\">"), None);
     }
 
@@ -263,7 +307,8 @@ mod tests {
         let dir = std::env::temp_dir().join("emogif-import-test");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let gif = Source::Url("https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif".into());
+        let gif =
+            Source::Url("https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif".into());
         let p = add(&gif, &dir).unwrap();
         assert_eq!(p.file_name().unwrap(), "Rotating_earth_(large).gif");
         assert!(crate::media::decode(&p, 64, true).is_ok());
@@ -271,7 +316,9 @@ mod tests {
         let p2 = add(&gif, &dir).unwrap();
         assert_eq!(p2.file_name().unwrap(), "Rotating_earth_(large) (2).gif");
         // Une image PNG est refusée et ne laisse rien derrière elle.
-        let png = Source::Url("https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png".into());
+        let png = Source::Url(
+            "https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png".into(),
+        );
         let err = add(&png, &dir).unwrap_err();
         assert!(err.contains("PNG"), "{err}");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);

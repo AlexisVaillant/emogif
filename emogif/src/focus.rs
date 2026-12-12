@@ -19,13 +19,13 @@ use windows::{
         System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
         UI::{
             Accessibility::{
-                CUIAutomation, IUIAutomation, IUIAutomationTextEditPattern,
-                IUIAutomationValuePattern, UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId as DOCUMENT,
-                UIA_EditControlTypeId as EDIT, UIA_TextEditPatternId, UIA_ValuePatternId,
+                CUIAutomation, IUIAutomation, IUIAutomationTextEditPattern, IUIAutomationValuePattern,
+                UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId as DOCUMENT, UIA_EditControlTypeId as EDIT,
+                UIA_TextEditPatternId, UIA_ValuePatternId,
             },
             WindowsAndMessaging::{
-                GUITHREADINFO, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo,
-                GetWindowThreadProcessId, PostMessageW,
+                GUITHREADINFO, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+                PostMessageW,
             },
         },
     },
@@ -58,7 +58,11 @@ impl FocusProbe {
                 }
                 for request_id in rx {
                     let v = detect(uia.as_ref().ok());
-                    log::info!("Zone de texte : {} — {}", if v.is_text { "oui" } else { "non" }, v.detail);
+                    log::info!(
+                        "Zone de texte : {} — {}",
+                        if v.is_text { "oui" } else { "non" },
+                        v.detail
+                    );
                     unsafe {
                         let _ = PostMessageW(
                             Some(HWND(hwnd as *mut _)),
@@ -97,15 +101,24 @@ pub fn detect(uia: Option<&IUIAutomation>) -> Verdict {
     // 1. Curseur de texte Win32.
     unsafe {
         let tid = GetWindowThreadProcessId(fg, None);
-        let mut gti = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let mut gti = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
         if tid != 0 && GetGUIThreadInfo(tid, &mut gti).is_ok() && !gti.hwndCaret.is_invalid() {
-            return Verdict { is_text: true, detail: format!("curseur de texte Win32 ({})", class_name(gti.hwndCaret)) };
+            return Verdict {
+                is_text: true,
+                detail: format!("curseur de texte Win32 ({})", class_name(gti.hwndCaret)),
+            };
         }
     }
 
     // 2. UI Automation.
     let Some(uia) = uia else {
-        return Verdict { is_text: false, detail: format!("pas de curseur de texte ({})", class_name(fg)) };
+        return Verdict {
+            is_text: false,
+            detail: format!("pas de curseur de texte ({})", class_name(fg)),
+        };
     };
     let first = uia_check(uia);
     // Chromium (Chrome, Edge, Electron, WebView2 : Teams, Discord, Slack...)
@@ -115,7 +128,10 @@ pub fn detect(uia: Option<&IUIAutomation>) -> Verdict {
     if !first.is_text {
         thread::sleep(Duration::from_millis(150));
         let second = uia_check(uia);
-        return Verdict { is_text: second.is_text, detail: format!("{} (2e essai)", second.detail) };
+        return Verdict {
+            is_text: second.is_text,
+            detail: format!("{} (2e essai)", second.detail),
+        };
     }
     first
 }
@@ -124,7 +140,12 @@ fn uia_check(uia: &IUIAutomation) -> Verdict {
     unsafe {
         let el = match uia.GetFocusedElement() {
             Ok(el) => el,
-            Err(e) => return Verdict { is_text: false, detail: format!("UIA : pas d'élément ({e})") },
+            Err(e) => {
+                return Verdict {
+                    is_text: false,
+                    detail: format!("UIA : pas d'élément ({e})"),
+                };
+            }
         };
         let ct = el.CurrentControlType().unwrap_or(UIA_CONTROLTYPE_ID(0));
         let class = el.CurrentClassName().map(|s| s.to_string()).unwrap_or_default();
@@ -140,7 +161,9 @@ fn uia_check(uia: &IUIAutomation) -> Verdict {
             .ok()
             .and_then(|vp| vp.CurrentIsReadOnly().ok())
             .map(|b| b.as_bool());
-        let text_edit = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId).is_ok();
+        let text_edit = el
+            .GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
+            .is_ok();
 
         let is_text = match (ct, readonly) {
             (EDIT | DOCUMENT, Some(ro)) => !ro,
@@ -155,6 +178,9 @@ fn uia_check(uia: &IUIAutomation) -> Verdict {
             Some(false) => " modifiable",
             None => "",
         };
-        Verdict { is_text, detail: format!("UIA {kind}{ro} · {class} · {framework}") }
+        Verdict {
+            is_text,
+            detail: format!("UIA {kind}{ro} · {class} · {framework}"),
+        }
     }
 }

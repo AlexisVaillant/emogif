@@ -2,28 +2,23 @@
 //! prototype `paste-spike`) : le GIF est mis dans le presse-papier comme
 //! fichier (CF_HDROP), on simule Ctrl+V, puis on restaure le presse-papier.
 
-use std::{
-    path::Path,
-    sync::Mutex,
-    thread,
-    time::Duration,
-};
+use std::{path::Path, sync::Mutex, thread, time::Duration};
 
 use windows::{
     Win32::{
         Foundation::{HANDLE, HGLOBAL},
         System::{
             DataExchange::{
-                CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-                OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+                CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard,
+                RegisterClipboardFormatW, SetClipboardData,
             },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         },
         UI::Input::KeyboardAndMouse::{
-            GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,
-            KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-            MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
-            VK_LWIN, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_V,
+            GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+            KEYEVENTF_KEYUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP,
+            MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL,
+            VK_RMENU, VK_RSHIFT, VK_RWIN, VK_V,
         },
     },
     core::{HSTRING, PCWSTR},
@@ -50,7 +45,12 @@ pub fn paste_file(file: &Path) -> Result<(), String> {
     let saved = save_clipboard()?;
     set_clipboard_file(file, true)?;
     release_modifiers();
-    send(&[key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)]);
+    send(&[
+        key(VK_CONTROL, false),
+        key(VK_V, false),
+        key(VK_V, true),
+        key(VK_CONTROL, true),
+    ]);
     // L'application lit le presse-papier en réponse au Ctrl+V, de façon
     // asynchrone : on lui laisse le temps avant de restaurer.
     thread::sleep(Duration::from_millis(800));
@@ -79,7 +79,14 @@ pub fn send_mouse_button(button: MouseButton, down: bool) {
     let input = INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
-            mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: data as u32,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
         },
     };
     send(&[input]);
@@ -93,9 +100,20 @@ pub fn send_mask_key() {
 /// Relâche (logiquement) les modificateurs encore tenus par l'utilisateur,
 /// pour que Ctrl+V ne devienne pas Ctrl+Maj+V (« coller sans mise en forme »).
 fn release_modifiers() {
-    let mods = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
-    let held: Vec<VIRTUAL_KEY> =
-        mods.into_iter().filter(|v| unsafe { GetAsyncKeyState(v.0 as i32) } < 0).collect();
+    let mods = [
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_LMENU,
+        VK_RMENU,
+        VK_LWIN,
+        VK_RWIN,
+    ];
+    let held: Vec<VIRTUAL_KEY> = mods
+        .into_iter()
+        .filter(|v| unsafe { GetAsyncKeyState(v.0 as i32) } < 0)
+        .collect();
     if held.is_empty() {
         return;
     }

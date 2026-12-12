@@ -16,7 +16,10 @@ fn file(root: &Path) -> std::path::PathBuf {
 
 impl Recent {
     pub fn load(root: &Path) -> Self {
-        fs::read_to_string(file(root)).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        fs::read_to_string(file(root))
+            .ok()
+            .and_then(|s| toml::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     pub fn get(&self, emotion_dir: &str) -> Option<&str> {

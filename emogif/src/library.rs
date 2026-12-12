@@ -28,12 +28,18 @@ impl Emotion {
     }
 
     pub fn title(&self) -> String {
-        if self.label.is_empty() { self.emoji.clone().unwrap_or_default() } else { self.label.clone() }
+        if self.label.is_empty() {
+            self.emoji.clone().unwrap_or_default()
+        } else {
+            self.label.clone()
+        }
     }
 }
 
 pub fn load(root: &Path) -> Vec<Emotion> {
-    let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
     let mut dirs: Vec<(Option<u32>, String, PathBuf)> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -61,7 +67,12 @@ pub fn load(root: &Path) -> Vec<Emotion> {
         .map(|(_, _, path)| {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let (emoji, label) = parse_name(split_order(&name).1);
-            Emotion { emoji, label, gifs: list_gifs(&path), dir_name: name }
+            Emotion {
+                emoji,
+                label,
+                gifs: list_gifs(&path),
+                dir_name: name,
+            }
         })
         .collect()
 }
@@ -83,9 +94,11 @@ fn parse_name(name: &str) -> (Option<String>, String) {
     let name = name.trim();
     let is_symbol = |s: &str| !s.is_empty() && s.chars().all(|c| !c.is_alphanumeric());
     if let Some((first, rest)) = name.split_once(' ')
-        && is_symbol(first) && !rest.trim().is_empty() {
-            return (Some(first.to_string()), rest.trim().to_string());
-        }
+        && is_symbol(first)
+        && !rest.trim().is_empty()
+    {
+        return (Some(first.to_string()), rest.trim().to_string());
+    }
     if is_symbol(name) {
         return (Some(name.to_string()), String::new());
     }
@@ -93,14 +106,13 @@ fn parse_name(name: &str) -> (Option<String>, String) {
 }
 
 fn list_gifs(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut gifs: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gif"))
-        })
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gif")))
         .collect();
     gifs.sort_by_key(|p| natural_key(&p.file_stem().unwrap_or_default().to_string_lossy()));
     gifs

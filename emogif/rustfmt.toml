@@ -1,0 +1,3 @@
+# Un peu plus large que le défaut (100) : les noms de l'API Win32 sont longs,
+# et c'est déjà la largeur du code existant.
+max_width = 120

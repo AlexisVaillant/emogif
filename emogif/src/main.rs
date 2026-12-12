@@ -52,7 +52,9 @@ use windows::{
 };
 
 fn arg(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
 }
 
 fn main() {
@@ -65,7 +67,9 @@ fn main() {
     // Langue de Windows en attendant la configuration (messages d'erreur).
     lang::set(lang::Language::Auto);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let root = arg(&args, "--library").map(PathBuf::from).unwrap_or_else(config::default_root);
+    let root = arg(&args, "--library")
+        .map(PathBuf::from)
+        .unwrap_or_else(config::default_root);
     let first_run = match config::ensure_root(&root) {
         Ok(first_run) => first_run,
         Err(e) => logging::fatal(&format!("{} : {e}", root.display())),
@@ -79,7 +83,9 @@ fn main() {
 
     if let Some(i) = args.iter().position(|a| a == "--probe") {
         let secs = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(20u64);
-        let uia = focus::init_uia().map_err(|e| eprintln!("UI Automation indisponible : {e}")).ok();
+        let uia = focus::init_uia()
+            .map_err(|e| eprintln!("UI Automation indisponible : {e}"))
+            .ok();
         for _ in 0..secs {
             let v = focus::detect(uia.as_ref());
             println!("{} — {}", if v.is_text { "TEXTE    " } else { "pas texte" }, v.detail);
@@ -108,12 +114,7 @@ fn main() {
                 "Emogif is already running: its 😂 icon is next to the clock.",
                 "Emogif est déjà lancé : son icône 😂 est près de l'horloge.",
             );
-            MessageBoxW(
-                None,
-                &HSTRING::from(text),
-                w!("Emogif"),
-                MB_OK | MB_ICONINFORMATION,
-            );
+            MessageBoxW(None, &HSTRING::from(text), w!("Emogif"), MB_OK | MB_ICONINFORMATION);
             return;
         }
         // Le mutex vit jusqu'à la fin du processus.
@@ -121,9 +122,18 @@ fn main() {
     }
 
     let emotions = library::load(&root);
-    log::info!("Emogif {} — bibliothèque : {}", env!("CARGO_PKG_VERSION"), root.display());
+    log::info!(
+        "Emogif {} — bibliothèque : {}",
+        env!("CARGO_PKG_VERSION"),
+        root.display()
+    );
     for e in &emotions {
-        log::info!("  {} {:<12} {} GIF(s)", e.emoji.as_deref().unwrap_or("·"), e.label, e.gifs.len());
+        log::info!(
+            "  {} {:<12} {} GIF(s)",
+            e.emoji.as_deref().unwrap_or("·"),
+            e.label,
+            e.gifs.len()
+        );
     }
     log::info!("Déclencheur : {}", cfg.trigger_text);
 

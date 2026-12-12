@@ -51,7 +51,11 @@ fn main() {
             continue;
         }
         for v in 0..count {
-            let name = if v == 0 { "demo.gif".to_string() } else { format!("demo-{}.gif", v + 1) };
+            let name = if v == 0 {
+                "demo.gif".to_string()
+            } else {
+                format!("demo-{}.gif", v + 1)
+            };
             let out = dir.join(name);
             if !out.exists() {
                 write_gif(&out, i, v);

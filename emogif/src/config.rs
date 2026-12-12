@@ -155,7 +155,12 @@ pub fn load(root: &Path) -> Config {
         .unwrap_or_default();
     let text = file.trigger.unwrap_or_else(|| DEFAULT_TRIGGER.into());
     match parse_trigger(&text) {
-        Ok(trigger) => Config { trigger, trigger_text: text, outside_text: file.outside_text, language: file.language },
+        Ok(trigger) => Config {
+            trigger,
+            trigger_text: text,
+            outside_text: file.outside_text,
+            language: file.language,
+        },
         Err(e) => {
             log::warn!("Raccourci « {text} » invalide ({e}), « {DEFAULT_TRIGGER} » utilisé.");
             Config {
@@ -169,7 +174,13 @@ pub fn load(root: &Path) -> Config {
 }
 
 pub fn parse_trigger(s: &str) -> Result<Trigger, String> {
-    let mut kt = KeyTrigger { vk: 0, ctrl: false, shift: false, alt: false, win: false };
+    let mut kt = KeyTrigger {
+        vk: 0,
+        ctrl: false,
+        shift: false,
+        alt: false,
+        win: false,
+    };
     let mut key: Option<String> = None;
     for part in s.split('+').map(str::trim).filter(|p| !p.is_empty()) {
         match part.to_ascii_lowercase().as_str() {
@@ -216,9 +227,10 @@ fn vk_from_name(name: &str) -> Option<u32> {
         }
     }
     if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<u32>().ok())
-        && (1..=24).contains(&n) {
-            return Some(0x70 + n - 1);
-        }
+        && (1..=24).contains(&n)
+    {
+        return Some(0x70 + n - 1);
+    }
     if let Some(hex) = name.strip_prefix("vk:") {
         return u32::from_str_radix(hex.trim_start_matches("0x"), 16).ok();
     }
@@ -240,9 +252,16 @@ mod tests {
 
     #[test]
     fn parses_triggers() {
-        let Trigger::Key(k) = parse_trigger("Ctrl+Shift+G").unwrap() else { panic!() };
-        assert_eq!((k.vk, k.ctrl, k.shift, k.alt, k.win), (b'G' as u32, true, true, false, false));
-        let Trigger::Key(k) = parse_trigger("f13").unwrap() else { panic!() };
+        let Trigger::Key(k) = parse_trigger("Ctrl+Shift+G").unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            (k.vk, k.ctrl, k.shift, k.alt, k.win),
+            (b'G' as u32, true, true, false, false)
+        );
+        let Trigger::Key(k) = parse_trigger("f13").unwrap() else {
+            panic!()
+        };
         assert_eq!(k.vk, 0x7C);
         assert!(matches!(parse_trigger("Mouse4"), Ok(Trigger::Mouse(MouseButton::X1))));
         assert!(parse_trigger("Ctrl+Mouse4").is_err());

@@ -7,14 +7,14 @@ use windows::{
         Foundation::{HINSTANCE, HWND, POINT},
         UI::{
             Shell::{
-                NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE,
-                NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+                NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+                NOTIFYICONDATAW, Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, CreateWindowExW, DestroyMenu, GetCursorPos, HICON, HMENU,
-                MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW,
-                RegisterWindowMessageW, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-                WINDOW_EX_STYLE, WM_NULL, WNDCLASSW, WNDPROC, WS_OVERLAPPED,
+                AppendMenuW, CreatePopupMenu, CreateWindowExW, DestroyMenu, GetCursorPos, HICON, HMENU, MF_CHECKED,
+                MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+                SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_NULL,
+                WNDCLASSW, WNDPROC, WS_OVERLAPPED,
             },
         },
     },
@@ -27,8 +27,16 @@ use crate::hook::WM_EMO_TRAY;
 /// sous-menu.
 pub enum Item {
     Title(String),
-    Action { text: String, id: u32, checked: bool, enabled: bool },
-    Sub { text: String, items: Vec<Item> },
+    Action {
+        text: String,
+        id: u32,
+        checked: bool,
+        enabled: bool,
+    },
+    Sub {
+        text: String,
+        items: Vec<Item>,
+    },
     Separator,
 }
 
@@ -51,7 +59,12 @@ impl Tray {
     pub fn new(hinst: HINSTANCE, icon: HICON, wndproc: WNDPROC) -> Result<Self> {
         unsafe {
             let class = w!("EmogifTray");
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: wndproc, hInstance: hinst, lpszClassName: class, ..Default::default() });
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: wndproc,
+                hInstance: hinst,
+                lpszClassName: class,
+                ..Default::default()
+            });
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 class,
@@ -66,7 +79,11 @@ impl Tray {
                 Some(hinst),
                 None,
             )?;
-            let tray = Self { hwnd, icon, taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")) };
+            let tray = Self {
+                hwnd,
+                icon,
+                taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
+            };
             tray.add();
             Ok(tray)
         }
@@ -134,7 +151,12 @@ unsafe fn build(items: &[Item]) -> Result<HMENU> {
             match item {
                 Item::Title(t) => AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(t.as_str()))?,
                 Item::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?,
-                Item::Action { text, id, checked, enabled } => {
+                Item::Action {
+                    text,
+                    id,
+                    checked,
+                    enabled,
+                } => {
                     let mut flags = MF_STRING;
                     if *checked {
                         flags |= MF_CHECKED;
@@ -146,7 +168,12 @@ unsafe fn build(items: &[Item]) -> Result<HMENU> {
                 }
                 Item::Sub { text, items } => {
                     let sub = build(items)?;
-                    AppendMenuW(menu, MF_STRING | MF_POPUP, sub.0 as usize, &HSTRING::from(text.as_str()))?
+                    AppendMenuW(
+                        menu,
+                        MF_STRING | MF_POPUP,
+                        sub.0 as usize,
+                        &HSTRING::from(text.as_str()),
+                    )?
                 }
             }
         }

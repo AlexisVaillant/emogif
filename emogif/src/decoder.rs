@@ -71,7 +71,12 @@ impl Decoder {
                 .expect("thread de décodage");
             tx
         };
-        Self { thumbs: spawn(false), anims: spawn(true), wanted, done }
+        Self {
+            thumbs: spawn(false),
+            anims: spawn(true),
+            wanted,
+            done,
+        }
     }
 
     pub fn thumb(&self, path: PathBuf) {

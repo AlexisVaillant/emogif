@@ -39,13 +39,11 @@ use windows::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW,
-                GetSystemMetrics, HWND_TOPMOST, KillTimer, MSG, PostMessageW, PostQuitMessage,
-                RegisterClassW, SM_CXSMICON, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WM_LBUTTONUP,
-                WM_RBUTTONUP,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCursorPos, SetTimer, SetWindowPos,
-                ShowWindow, TranslateMessage, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
+                HWND_TOPMOST, KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSMICON, SW_HIDE,
+                SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCursorPos, SetTimer,
+                SetWindowPos, ShowWindow, TranslateMessage, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -54,14 +52,14 @@ use windows::{
 
 use crate::{
     config::{self, Config, MouseButton, OutsideText, Trigger},
-    lang::{self, tr},
     decoder::Decoder,
     focus::FocusProbe,
     hook::{
-        self, WM_EMO_ADDED, WM_EMO_CANCEL, WM_EMO_CLICK, WM_EMO_DECODED, WM_EMO_DIGIT, WM_EMO_FOCUS,
-        WM_EMO_MOVE, WM_EMO_OPEN, WM_EMO_RELEASE, WM_EMO_TRAY, WM_EMO_WHEEL,
+        self, WM_EMO_ADDED, WM_EMO_CANCEL, WM_EMO_CLICK, WM_EMO_DECODED, WM_EMO_DIGIT, WM_EMO_FOCUS, WM_EMO_MOVE,
+        WM_EMO_OPEN, WM_EMO_RELEASE, WM_EMO_TRAY, WM_EMO_WHEEL,
     },
     importer::{self, Source},
+    lang::{self, tr},
     library::{self, Emotion},
     paste,
     recent::Recent,
@@ -101,7 +99,9 @@ enum State {
     Closed,
     /// Mode passthrough : déclencheur enfoncé, verdict attendu avant
     /// d'afficher quoi que ce soit.
-    Probing { released: bool },
+    Probing {
+        released: bool,
+    },
     Held,
     Sticky,
     /// Pas de zone de texte : le bouton a été rendu à l'application.
@@ -308,7 +308,9 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 }
 
 fn config_mtime(root: &Path) -> Option<SystemTime> {
-    std::fs::metadata(root.join("emogif.toml")).and_then(|m| m.modified()).ok()
+    std::fs::metadata(root.join("emogif.toml"))
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 /// Message affiché quand le GIF est copié au lieu d'être collé.
@@ -333,11 +335,19 @@ pub fn build_view<'a>(
         hovered: gif_hover,
     });
     let page_info = |e: &Emotion| {
-        if e.page_count() > 1 { format!(" · page {}/{}", page + 1, e.page_count()) } else { String::new() }
+        if e.page_count() > 1 {
+            format!(" · page {}/{}", page + 1, e.page_count())
+        } else {
+            String::new()
+        }
     };
     let (title, sub) = match (emo, gif_hover) {
         (Some(e), Some(g)) => {
-            let name = e.page(page).get(g).and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
+            let name = e
+                .page(page)
+                .get(g)
+                .and_then(|p| p.file_stem())
+                .map(|s| s.to_string_lossy().into_owned());
             (name.unwrap_or_default(), format!("{}{}", e.title(), page_info(e)))
         }
         (Some(e), None) => {
@@ -356,7 +366,14 @@ pub fn build_view<'a>(
         (true, None) => tr("no text field", "mode copie").into(),
         (false, _) => sub,
     };
-    View { emotions, hover, ring, title, sub, copy_mode }
+    View {
+        emotions,
+        hover,
+        ring,
+        title,
+        sub,
+        copy_mode,
+    }
 }
 
 impl App {
@@ -424,7 +441,9 @@ impl App {
         let wanted: Vec<PathBuf> = self
             .page_items(e)
             .iter()
-            .filter(|p| !self.thumbs.contains_key(*p) && !self.thumbs_failed.contains(*p) && !self.thumbs_pending.contains(*p))
+            .filter(|p| {
+                !self.thumbs.contains_key(*p) && !self.thumbs_failed.contains(*p) && !self.thumbs_pending.contains(*p)
+            })
             .cloned()
             .collect();
         for p in wanted {
@@ -458,7 +477,10 @@ impl App {
         for d in self.decoder.take() {
             if !d.anim {
                 self.thumbs_pending.remove(&d.path);
-                match d.frames.and_then(|f| self.renderer.bitmap(&f[0]).map_err(|e| e.to_string())) {
+                match d
+                    .frames
+                    .and_then(|f| self.renderer.bitmap(&f[0]).map_err(|e| e.to_string()))
+                {
                     Ok(b) => {
                         self.thumbs.insert(d.path, b);
                         changed = true;
@@ -480,7 +502,11 @@ impl App {
                     }
                 }
                 if !frames.is_empty() {
-                    self.anim = Some(Anim { path: d.path, frames, idx: 0 });
+                    self.anim = Some(Anim {
+                        path: d.path,
+                        frames,
+                        idx: 0,
+                    });
                     changed = true;
                 }
             }
@@ -518,7 +544,9 @@ impl App {
                     .iter()
                     .enumerate()
                     .map(|(i, e)| Item::Action {
-                        text: format!("{} {}", e.emoji.as_deref().unwrap_or(""), e.label).trim().to_string(),
+                        text: format!("{} {}", e.emoji.as_deref().unwrap_or(""), e.label)
+                            .trim()
+                            .to_string(),
                         id: ID_ADD_TO + i as u32,
                         checked: false,
                         enabled: true,
@@ -526,14 +554,22 @@ impl App {
                     .collect(),
             },
             _ => Item::Action {
-                text: tr("Add a GIF: first copy a GIF or its address", "Ajouter un GIF : copie d'abord un GIF ou son adresse")
-                    .into(),
+                text: tr(
+                    "Add a GIF: first copy a GIF or its address",
+                    "Ajouter un GIF : copie d'abord un GIF ou son adresse",
+                )
+                .into(),
                 id: 0,
                 checked: false,
                 enabled: false,
             },
         };
-        let action = |text: &str, id| Item::Action { text: text.into(), id, checked: false, enabled: true };
+        let action = |text: &str, id| Item::Action {
+            text: text.into(),
+            id,
+            checked: false,
+            enabled: true,
+        };
         vec![
             Item::Title(tr(
                 format!("Emogif · hold {}", self.trigger_text),
@@ -569,24 +605,36 @@ impl App {
             ID_OPEN_FOLDER => open(&HSTRING::from(self.root.as_os_str()), None),
             ID_EDIT_CONFIG => {
                 let toml = self.root.join("emogif.toml");
-                open(&HSTRING::from("notepad.exe"), Some(&HSTRING::from(format!("\"{}\"", toml.display()))));
+                open(
+                    &HSTRING::from("notepad.exe"),
+                    Some(&HSTRING::from(format!("\"{}\"", toml.display()))),
+                );
             }
             ID_STARTUP => {
                 let enable = !startup::is_enabled();
                 match startup::set(enable) {
                     Ok(()) if enable => self.tray.notify(
                         "Emogif",
-                        tr("Emogif will start with Windows.", "Emogif se lancera au démarrage de Windows."),
+                        tr(
+                            "Emogif will start with Windows.",
+                            "Emogif se lancera au démarrage de Windows.",
+                        ),
                         false,
                     ),
                     Ok(()) => self.tray.notify(
                         "Emogif",
-                        tr("Emogif will no longer start with Windows.", "Emogif ne se lancera plus au démarrage."),
+                        tr(
+                            "Emogif will no longer start with Windows.",
+                            "Emogif ne se lancera plus au démarrage.",
+                        ),
                         false,
                     ),
                     Err(e) => self.tray.notify(
                         "Emogif",
-                        &tr(format!("Could not change the setting: {e}"), format!("Réglage impossible : {e}")),
+                        &tr(
+                            format!("Could not change the setting: {e}"),
+                            format!("Réglage impossible : {e}"),
+                        ),
                         true,
                     ),
                 }
@@ -602,9 +650,13 @@ impl App {
 
     /// Ajoute le GIF copié à l'émotion `e`, en arrière-plan (téléchargement).
     fn add_gif(&mut self, e: usize) {
-        let (Some(src), Some(emo)) = (self.menu_source.clone(), self.emotions.get(e)) else { return };
+        let (Some(src), Some(emo)) = (self.menu_source.clone(), self.emotions.get(e)) else {
+            return;
+        };
         let dir = self.root.join(&emo.dir_name);
-        let title = format!("{} {}", emo.emoji.as_deref().unwrap_or(""), emo.title()).trim().to_string();
+        let title = format!("{} {}", emo.emoji.as_deref().unwrap_or(""), emo.title())
+            .trim()
+            .to_string();
         let added = self.added.clone();
         let tray = self.tray.hwnd.0 as isize;
         std::thread::spawn(move || {
@@ -623,7 +675,8 @@ impl App {
             match r {
                 Ok((emotion, file)) => {
                     log::info!("GIF ajouté : {emotion} ← {file}");
-                    self.tray.notify(tr("GIF added", "GIF ajouté"), &format!("{file} → {emotion}"), false);
+                    self.tray
+                        .notify(tr("GIF added", "GIF ajouté"), &format!("{file} → {emotion}"), false);
                 }
                 Err(e) => {
                     log::warn!("Ajout impossible : {e}");
@@ -655,10 +708,17 @@ impl App {
         self.trigger_text = cfg.trigger_text.clone();
         lang::set(cfg.language);
         hook::set_trigger(cfg.trigger);
-        log::info!("Configuration rechargée : {} · hors zone de texte : {:?}", cfg.trigger_text, cfg.outside_text);
+        log::info!(
+            "Configuration rechargée : {} · hors zone de texte : {:?}",
+            cfg.trigger_text,
+            cfg.outside_text
+        );
         self.tray.notify(
             tr("Settings reloaded", "Configuration rechargée"),
-            &tr(format!("Shortcut: {}", cfg.trigger_text), format!("Raccourci : {}", cfg.trigger_text)),
+            &tr(
+                format!("Shortcut: {}", cfg.trigger_text),
+                format!("Raccourci : {}", cfg.trigger_text),
+            ),
             false,
         );
     }
@@ -739,7 +799,10 @@ impl App {
     }
 
     fn show_toast(&mut self, text: &str) {
-        let result = self.renderer.draw_toast(text).and_then(|_| self.renderer.present(self.hwnd, self.origin));
+        let result = self
+            .renderer
+            .draw_toast(text)
+            .and_then(|_| self.renderer.present(self.hwnd, self.origin));
         if let Err(e) = result {
             log::error!("Rendu impossible : {e}");
             return;
@@ -774,7 +837,10 @@ impl App {
             self.cursor_before = pt;
 
             let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
             let _ = GetMonitorInfoW(mon, &mut info);
             let (mut dpi_x, mut dpi_y) = (96, 96);
             let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
@@ -788,8 +854,14 @@ impl App {
             let half = self.renderer.px / 2;
             let work = info.rcWork;
             let clamp = |v: i32, lo: i32, hi: i32| v.clamp(lo + half, (hi - half).max(lo + half));
-            self.center = POINT { x: clamp(pt.x, work.left, work.right), y: clamp(pt.y, work.top, work.bottom) };
-            self.origin = POINT { x: self.center.x - half, y: self.center.y - half };
+            self.center = POINT {
+                x: clamp(pt.x, work.left, work.right),
+                y: clamp(pt.y, work.top, work.bottom),
+            };
+            self.origin = POINT {
+                x: self.center.x - half,
+                y: self.center.y - half,
+            };
             // On vise depuis le centre de la roue ; la souris est remise à sa
             // place à la fermeture.
             let _ = SetCursorPos(self.center.x, self.center.y);
@@ -804,7 +876,15 @@ impl App {
             }
             self.redraw();
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
     }
 
@@ -830,7 +910,11 @@ impl App {
         match self.hover {
             // Au-delà de la roue, on vise un GIF de l'émotion active.
             Some(e) if dx.hypot(dy) > wheel::SUB_R && !self.page_items(e).is_empty() => {
-                gif = Some(wheel::hit_slot(self.page_items(e).len(), wheel::mid_angle(n, e), dy.atan2(dx)));
+                gif = Some(wheel::hit_slot(
+                    self.page_items(e).len(),
+                    wheel::mid_angle(n, e),
+                    dy.atan2(dx),
+                ));
             }
             _ => hover = wheel::hit(n, dx, dy),
         }
@@ -878,14 +962,24 @@ impl App {
             .as_ref()
             .filter(|a| Some(&a.path) == hovered.as_ref())
             .map(|a| &a.frames[a.idx].0);
-        let view = build_view(&self.emotions, self.hover, self.gif_hover, page, self.copy_mode(), |p| {
-            if Some(p) == hovered.as_deref() && anim_frame.is_some() {
-                anim_frame
-            } else {
-                self.thumbs.get(p)
-            }
-        });
-        let result = self.renderer.draw(&view).and_then(|_| self.renderer.present(self.hwnd, self.origin));
+        let view = build_view(
+            &self.emotions,
+            self.hover,
+            self.gif_hover,
+            page,
+            self.copy_mode(),
+            |p| {
+                if Some(p) == hovered.as_deref() && anim_frame.is_some() {
+                    anim_frame
+                } else {
+                    self.thumbs.get(p)
+                }
+            },
+        );
+        let result = self
+            .renderer
+            .draw(&view)
+            .and_then(|_| self.renderer.present(self.hwnd, self.origin));
         if let Err(e) = result {
             log::error!("Rendu impossible : {e}");
         }
@@ -910,7 +1004,10 @@ impl App {
         let gif = emo
             .gifs
             .iter()
-            .find(|p| p.file_name().is_some_and(|n| Some(n.to_string_lossy().as_ref()) == recent))
+            .find(|p| {
+                p.file_name()
+                    .is_some_and(|n| Some(n.to_string_lossy().as_ref()) == recent)
+            })
             .or(emo.gifs.first())
             .cloned();
         match gif {
@@ -925,7 +1022,11 @@ impl App {
     fn commit_gif(&mut self, e: usize, path: PathBuf) {
         let emo = &self.emotions[e];
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        log::info!("GIF choisi : {} {} → {file}", emo.emoji.as_deref().unwrap_or(""), emo.title());
+        log::info!(
+            "GIF choisi : {} {} → {file}",
+            emo.emoji.as_deref().unwrap_or(""),
+            emo.title()
+        );
         let dir = emo.dir_name.clone();
         self.recent.set(&self.root, &dir, &file);
         self.close();

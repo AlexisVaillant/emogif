@@ -117,7 +117,12 @@ fn shrink(rgba: &[u8], w: usize, h: usize, max_side: u32, delay_ms: u32) -> Fram
             o[3] = (a / n) as u8;
         }
     }
-    Frame { w: nw as u32, h: nh as u32, bgra: out, delay_ms }
+    Frame {
+        w: nw as u32,
+        h: nh as u32,
+        bgra: out,
+        delay_ms,
+    }
 }
 
 #[cfg(test)]
@@ -162,7 +167,11 @@ mod tests {
     fn tolerates_frames_outside_the_canvas() {
         // Fichier mal formé : images placées au-delà du canevas 4 × 4, qui
         // faisaient paniquer l'effacement « Background ».
-        for dispose in [DisposalMethod::Background, DisposalMethod::Previous, DisposalMethod::Keep] {
+        for dispose in [
+            DisposalMethod::Background,
+            DisposalMethod::Previous,
+            DisposalMethod::Keep,
+        ] {
             let path = write_gif("outside", 4, 4, &[(10, 0), (3, 3), (0, 10), (60000, 60000)], dispose);
             let frames = decode(&path, MAX_SIDE, false);
             let _ = std::fs::remove_file(&path);
