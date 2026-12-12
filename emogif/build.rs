@@ -19,9 +19,17 @@ fn main() {
         .set("LegalCopyright", "© Emogif contributors")
         .set("OriginalFilename", "emogif.exe")
         .set("InternalName", "emogif");
-    // No administrator rights: declared explicitly in the manifest.
+    // No administrator rights: declared explicitly in the manifest. Common
+    // controls version 6: the Settings window gets the current Windows look
+    // and its license link (SysLink).
     res.set_manifest(
         r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+                        processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*" />
+    </dependentAssembly>
+  </dependency>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

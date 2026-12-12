@@ -8,6 +8,18 @@
 use std::{fs::File, io::BufReader, path::Path};
 
 use gif::{ColorOutput, DecodeOptions, DisposalMethod};
+use windows::{
+    Win32::{
+        Foundation::GENERIC_READ,
+        Graphics::Imaging::{
+            CLSID_WICImagingFactory, GUID_ContainerFormatIco, GUID_WICPixelFormat32bppPBGRA, IWICBitmapFrameDecode,
+            IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+            WICDecodeMetadataCacheOnDemand,
+        },
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    },
+    core::HSTRING,
+};
 
 /// Maximum side of decoded images, in pixels: enough for a zoomed thumbnail
 /// on a 150 % display, without blowing up memory.
@@ -17,6 +29,9 @@ const MAX_FRAMES: usize = 400;
 /// Memory guard for huge or corrupt GIFs: the header can claim up to
 /// 65535 × 65535 pixels (a 17 GB canvas).
 const MAX_CANVAS_PX: usize = 4096 * 4096;
+
+/// Largest side of an emotion's image, in pixels: sharp on a 200 % display.
+pub const ICON_SIDE: u32 = 128;
 
 pub struct Frame {
     pub w: u32,
@@ -125,6 +140,71 @@ fn shrink(rgba: &[u8], w: usize, h: usize, max_side: u32, delay_ms: u32) -> Fram
     }
 }
 
+/// Reads an image (PNG, ICO, JPG, BMP, GIF...) with the Windows decoders,
+/// scaled down to fit `max_side`. For an ICO file, its largest image. The
+/// calling thread must have initialized COM.
+pub fn load_image(path: &Path, max_side: u32) -> Result<Frame, String> {
+    let err = |e: windows::core::Error| e.message();
+    unsafe {
+        let wic: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(err)?;
+        let decoder = wic
+            .CreateDecoderFromFilename(
+                &HSTRING::from(path.as_os_str()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )
+            .map_err(err)?;
+        let size = |f: &IWICBitmapFrameDecode| {
+            let (mut w, mut h) = (0, 0);
+            f.GetSize(&mut w, &mut h).map(|_| (w, h))
+        };
+        let mut frame = decoder.GetFrame(0).map_err(err)?;
+        if decoder.GetContainerFormat().map_err(err)? == GUID_ContainerFormatIco {
+            for i in 1..decoder.GetFrameCount().map_err(err)?.min(32) {
+                let other = decoder.GetFrame(i).map_err(err)?;
+                let (a, b) = (size(&other).map_err(err)?, size(&frame).map_err(err)?);
+                if a.0 * a.1 > b.0 * b.1 {
+                    frame = other;
+                }
+            }
+        }
+        let (w, h) = size(&frame).map_err(err)?;
+        if w == 0 || h == 0 {
+            return Err("empty image".into());
+        }
+        let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
+        let (tw, th) = (
+            ((w as f32 * scale).round() as u32).max(1),
+            ((h as f32 * scale).round() as u32).max(1),
+        );
+        let scaler = wic.CreateBitmapScaler().map_err(err)?;
+        scaler
+            .Initialize(&frame, tw, th, WICBitmapInterpolationModeFant)
+            .map_err(err)?;
+        let converter = wic.CreateFormatConverter().map_err(err)?;
+        converter
+            .Initialize(
+                &scaler,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .map_err(err)?;
+        let mut bgra = vec![0u8; (tw * th * 4) as usize];
+        converter.CopyPixels(std::ptr::null(), tw * 4, &mut bgra).map_err(err)?;
+        Ok(Frame {
+            w: tw,
+            h: th,
+            bgra,
+            delay_ms: 0,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +277,45 @@ mod tests {
         let result = decode(&path, MAX_SIDE, true);
         let _ = std::fs::remove_file(&path);
         assert!(result.is_err_and(|e| e.contains("too large")));
+    }
+
+    #[test]
+    fn loads_images_with_windows() {
+        unsafe {
+            let _ =
+                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        // 24-bit BMP, 4 × 2, bottom-up: a red row under a blue row.
+        let (w, h) = (4u32, 2u32);
+        let row = (w * 3).div_ceil(4) * 4;
+        let mut bmp = Vec::new();
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&(54 + row * h).to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&54u32.to_le_bytes());
+        bmp.extend_from_slice(&40u32.to_le_bytes());
+        bmp.extend_from_slice(&w.to_le_bytes());
+        bmp.extend_from_slice(&h.to_le_bytes());
+        bmp.extend_from_slice(&1u16.to_le_bytes());
+        bmp.extend_from_slice(&24u16.to_le_bytes());
+        bmp.extend_from_slice(&[0; 24]);
+        for bgr in [[0u8, 0, 255], [255, 0, 0]] {
+            for _ in 0..w {
+                bmp.extend_from_slice(&bgr);
+            }
+            bmp.extend(std::iter::repeat_n(0, (row - w * 3) as usize));
+        }
+        let path = std::env::temp_dir().join(format!("emogif-test-{}-icon.bmp", std::process::id()));
+        std::fs::write(&path, bmp).unwrap();
+
+        let full = load_image(&path, 128).unwrap();
+        assert_eq!((full.w, full.h), (4, 2));
+        assert_eq!(&full.bgra[0..4], &[255, 0, 0, 255], "top row is blue");
+        assert_eq!(&full.bgra[16..20], &[0, 0, 255, 255], "bottom row is red");
+        let small = load_image(&path, 2).unwrap();
+        assert_eq!((small.w, small.h), (2, 1));
+        std::fs::remove_file(&path).unwrap();
+
+        assert!(load_image(&path, 128).is_err(), "missing file");
     }
 }

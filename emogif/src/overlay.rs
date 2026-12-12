@@ -52,7 +52,7 @@ use windows::{
 };
 
 use crate::{
-    config::{self, Config, MouseButton, OutsideText, Trigger},
+    config::{self, Config, EmotionEntry, MouseButton, OutsideText, Trigger},
     decoder::Decoder,
     focus::FocusProbe,
     hook::{
@@ -62,10 +62,10 @@ use crate::{
     importer::{self, Source},
     lang::{self, tr},
     library::{self, Emotion},
-    paste,
+    media, paste,
     recent::Recent,
     render::{Renderer, Ring, View},
-    startup,
+    settings, startup,
     tray::{self, Item, Tray},
     wheel,
 };
@@ -86,7 +86,7 @@ const CONFIG_TIMER: usize = 4;
 const CONFIG_CHECK_MS: u32 = 2000;
 
 const ID_OPEN_FOLDER: u32 = 1;
-const ID_EDIT_CONFIG: u32 = 2;
+const ID_SETTINGS: u32 = 2;
 const ID_STARTUP: u32 = 3;
 const ID_QUIT: u32 = 4;
 const ID_CHECK_UPDATES: u32 = 5;
@@ -128,6 +128,10 @@ struct App {
     hwnd: HWND,
     tray: Tray,
     root: PathBuf,
+    /// Folder opened by "Open the GIF folder".
+    library: PathBuf,
+    /// Emotions listed in emogif.toml.
+    entries: Vec<EmotionEntry>,
     trigger_text: String,
     config_mtime: Option<SystemTime>,
     /// Clipboard content when the menu was opened.
@@ -142,6 +146,8 @@ struct App {
     /// GIF picked before the "text field" verdict is known.
     pending_commit: Option<PathBuf>,
     emotions: Vec<Emotion>,
+    /// Emotion images, by path (None: unreadable).
+    icons: HashMap<PathBuf, Option<ID2D1Bitmap>>,
     renderer: Renderer,
     decoder: Decoder,
     recent: Recent,
@@ -167,6 +173,7 @@ thread_local! {
 }
 
 pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
+    let library = cfg.library_dir(&root);
     let trigger = cfg.trigger;
     unsafe {
         let hinst = HINSTANCE(GetModuleHandleW(None)?.0);
@@ -202,9 +209,12 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
             trigger_text: cfg.trigger_text.clone(),
             menu_source: None,
             added: Arc::new(Mutex::new(Vec::new())),
-            emotions: library::load(&root),
+            emotions: library::load(&cfg.emotions, &root),
+            entries: cfg.emotions,
+            icons: HashMap::new(),
             recent: Recent::load(&root),
             root,
+            library,
             keyboard_trigger: matches!(trigger, Trigger::Key(_)),
             trigger_button: match trigger {
                 Trigger::Mouse(b) => Some(b),
@@ -231,7 +241,8 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
             cursor_before: POINT::default(),
             opened_at: Instant::now(),
         };
-        // Thumbnails prepared at startup: the first opening is smooth.
+        // Images prepared at startup: the first opening is smooth.
+        app.load_icons();
         app.prefetch_thumbs();
         APP.with(|a| *a.borrow_mut() = Some(app));
 
@@ -250,6 +261,10 @@ pub fn run(root: PathBuf, cfg: Config) -> Result<()> {
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            // Tab, Enter and Esc in the Settings window.
+            if settings::is_dialog_message(&msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -289,8 +304,18 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             // The menu is a modal loop: do not keep the state borrowed during it.
             let mut items = Vec::new();
             with_app(&mut |app| items = app.menu_items());
-            if let Some(id) = Tray::menu_at(hwnd, &items) {
-                with_app(&mut |app| app.on_menu(id));
+            match Tray::menu_at(hwnd, &items) {
+                // A window of its own, which must not run while the state is
+                // borrowed.
+                Some(ID_SETTINGS) => {
+                    let mut root = None;
+                    with_app(&mut |app| root = Some(app.root.clone()));
+                    if let Some(root) = root {
+                        settings::open(&root, settings_saved);
+                    }
+                }
+                Some(id) => with_app(&mut |app| app.on_menu(id)),
+                None => {}
             }
             LRESULT(0)
         }
@@ -321,6 +346,17 @@ unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     }
 }
 
+/// The Settings window saved emogif.toml: apply it right away.
+fn settings_saved() {
+    APP.with(|a| {
+        if let Ok(mut app) = a.try_borrow_mut()
+            && let Some(app) = app.as_mut()
+        {
+            app.reload_config(false);
+        }
+    });
+}
+
 /// Notification area icon: a white badge on a dark taskbar, a black one on a
 /// light taskbar.
 fn tray_icon(renderer: &Renderer) -> Result<HICON> {
@@ -348,6 +384,7 @@ pub fn build_view<'a>(
     page: usize,
     copy_mode: bool,
     thumb: impl Fn(&Path) -> Option<&'a ID2D1Bitmap>,
+    icon: impl Fn(&Path) -> Option<&'a ID2D1Bitmap>,
 ) -> View<'a> {
     let emo = hover.and_then(|e| emotions.get(e));
     let ring = emo.filter(|e| !e.gifs.is_empty()).map(|e| Ring {
@@ -389,6 +426,7 @@ pub fn build_view<'a>(
     };
     View {
         emotions,
+        icons: emotions.iter().map(|e| e.image.as_deref().and_then(&icon)).collect(),
         hover,
         ring,
         title,
@@ -552,7 +590,7 @@ impl App {
     // ---- Tray icon and menu ------------------------------------------------
 
     fn menu_items(&mut self) -> Vec<Item> {
-        self.emotions = library::load(&self.root);
+        self.reload_emotions();
         self.menu_source = importer::from_clipboard();
         let add = match &self.menu_source {
             Some(src) if !self.emotions.is_empty() => Item::Sub {
@@ -599,7 +637,7 @@ impl App {
             Item::Separator,
             action(tr("Open the GIF folder", "Ouvrir le dossier des GIFs"), ID_OPEN_FOLDER),
             add,
-            action(tr("Edit settings", "Modifier la configuration"), ID_EDIT_CONFIG),
+            action(tr("Settings…", "Paramètres…"), ID_SETTINGS),
             Item::Action {
                 text: tr("Start with Windows", "Lancer au démarrage de Windows").into(),
                 id: ID_STARTUP,
@@ -632,14 +670,7 @@ impl App {
             );
         };
         match id {
-            ID_OPEN_FOLDER => open(&HSTRING::from(self.root.as_os_str()), None),
-            ID_EDIT_CONFIG => {
-                let toml = self.root.join("emogif.toml");
-                open(
-                    &HSTRING::from("notepad.exe"),
-                    Some(&HSTRING::from(format!("\"{}\"", toml.display()))),
-                );
-            }
+            ID_OPEN_FOLDER => open(&HSTRING::from(self.library.as_os_str()), None),
             ID_STARTUP => {
                 let enable = !startup::is_enabled();
                 match startup::set(enable) {
@@ -684,7 +715,7 @@ impl App {
         let (Some(src), Some(emo)) = (self.menu_source.clone(), self.emotions.get(e)) else {
             return;
         };
-        let dir = self.root.join(&emo.dir_name);
+        let dir = emo.folder.clone();
         let title = format!("{} {}", emo.emoji.as_deref().unwrap_or(""), emo.title())
             .trim()
             .to_string();
@@ -715,17 +746,43 @@ impl App {
                 }
             }
         }
-        self.emotions = library::load(&self.root);
+        self.reload_emotions();
         self.prefetch_thumbs();
     }
 
-    /// emogif.toml changed: reload it, trigger included.
-    fn check_config(&mut self) {
-        let mtime = config_mtime(&self.root);
-        if mtime == self.config_mtime {
-            return;
+    /// Rereads the GIFs of the emotions, and the images not read yet.
+    fn reload_emotions(&mut self) {
+        self.emotions = library::load(&self.entries, &self.root);
+        self.load_icons();
+    }
+
+    fn load_icons(&mut self) {
+        let missing: Vec<PathBuf> = self
+            .emotions
+            .iter()
+            .filter_map(|e| e.image.clone())
+            .filter(|p| !self.icons.contains_key(p))
+            .collect();
+        for path in missing {
+            let bitmap = media::load_image(&path, media::ICON_SIDE)
+                .and_then(|f| self.renderer.bitmap(&f).map_err(|e| e.message()))
+                .inspect_err(|e| log::warn!("Unreadable emotion image {}: {e}", path.display()))
+                .ok();
+            self.icons.insert(path, bitmap);
         }
-        self.config_mtime = mtime;
+    }
+
+    /// emogif.toml changed (edited by hand): reload it, trigger included.
+    fn check_config(&mut self) {
+        if config_mtime(&self.root) != self.config_mtime {
+            self.reload_config(true);
+        }
+    }
+
+    /// Applies emogif.toml; `notify`: say so (it was not changed by the
+    /// Settings window).
+    fn reload_config(&mut self, notify: bool) {
+        self.config_mtime = config_mtime(&self.root);
         let cfg = config::load(&self.root);
         if self.state != State::Closed {
             self.close();
@@ -737,13 +794,23 @@ impl App {
         };
         self.outside = cfg.outside_text;
         self.trigger_text = cfg.trigger_text.clone();
+        self.library = cfg.library_dir(&self.root);
         lang::set(cfg.language);
         hook::set_trigger(cfg.trigger);
+        // Images read again: one may have been replaced by another file.
+        self.entries = cfg.emotions;
+        self.icons.clear();
+        self.reload_emotions();
+        self.prefetch_thumbs();
         log::info!(
-            "Settings reloaded: {} · outside text fields: {:?}",
+            "Settings reloaded: {} · outside text fields: {:?} · {} emotions",
             cfg.trigger_text,
-            cfg.outside_text
+            cfg.outside_text,
+            self.emotions.len()
         );
+        if !notify {
+            return;
+        }
         self.tray.notify(
             tr("Settings reloaded", "Configuration rechargée"),
             &tr(
@@ -858,7 +925,7 @@ impl App {
     fn open(&mut self) {
         // Reread the folders on every opening: an added GIF shows up right
         // away, without restarting.
-        self.emotions = library::load(&self.root);
+        self.reload_emotions();
         self.pages.clear();
         self.prefetch_thumbs();
         unsafe {
@@ -1006,6 +1073,7 @@ impl App {
                     self.thumbs.get(p)
                 }
             },
+            |p| self.icons.get(p).and_then(Option::as_ref),
         );
         let result = self
             .renderer
@@ -1031,7 +1099,12 @@ impl App {
     /// Last GIF used for this emotion, otherwise the first one.
     fn commit_emotion(&mut self, e: usize) {
         let emo = &self.emotions[e];
-        let recent = self.recent.get(&emo.dir_name);
+        // Before the Settings window, the key was the folder name.
+        let recent = self.recent.get(&emo.key()).or_else(|| {
+            emo.folder
+                .file_name()
+                .and_then(|n| self.recent.get(&n.to_string_lossy()))
+        });
         let gif = emo
             .gifs
             .iter()
@@ -1058,8 +1131,8 @@ impl App {
             emo.emoji.as_deref().unwrap_or(""),
             emo.title()
         );
-        let dir = emo.dir_name.clone();
-        self.recent.set(&self.root, &dir, &file);
+        let key = emo.key();
+        self.recent.set(&self.root, &key, &file);
         self.close();
         self.deliver(path);
     }

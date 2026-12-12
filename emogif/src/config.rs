@@ -1,74 +1,46 @@
 //! Configuration: library folder and `emogif.toml` file.
+//!
+//! The Settings window (settings.rs) writes emogif.toml. It can also be
+//! edited by hand: Emogif reloads it when it changes.
 
-use std::{fs, io, path::Path, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
-use crate::lang::{self, Language};
+use crate::{
+    lang::{self, Language, tr},
+    library,
+};
 
 /// The "forward" side button: rarely used, unlike "back" (browser back) and
 /// the middle click.
 pub const DEFAULT_TRIGGER: &str = "Mouse5";
 
-const DEFAULT_TOML_EN: &str = r#"# Emogif — settings
-#
-# Button or shortcut to HOLD to open the wheel, then release to paste.
-# A short press keeps the wheel open: then pick with a click.
-#
-# Examples: "Mouse5" (forward side button), "Mouse4", "MiddleClick",
-#           "Ctrl+Shift+G", "Alt+Q", "F13"
-trigger = "Mouse5"
+const FILE: &str = "emogif.toml";
 
-# Outside a text field:
-#   "copy"        the wheel opens, the GIF is copied (Ctrl+V to paste it)
-#   "passthrough" the wheel does not open, the button keeps its normal role
-#   "paste"       no detection, always paste
-outside_text = "copy"
-
-# Interface language: "auto" (same as Windows), "en" (English), "fr" (French)
-language = "auto"
-"#;
-
-const DEFAULT_TOML_FR: &str = r#"# Emogif — configuration
-#
-# Bouton ou raccourci à MAINTENIR pour ouvrir la roue, puis relâcher pour
-# coller. Un appui bref garde la roue ouverte : on choisit alors au clic.
-#
-# Exemples : "Mouse5" (bouton latéral avancer), "Mouse4", "MiddleClick",
-#            "Ctrl+Shift+G", "Alt+Q", "F13"
-trigger = "Mouse5"
-
-# Hors d'une zone de texte :
-#   "copy"        la roue s'ouvre, le GIF est copié (Ctrl+V pour le coller)
-#   "passthrough" la roue ne s'ouvre pas, le bouton garde son rôle normal
-#   "paste"       pas de détection, on colle toujours
-outside_text = "copy"
-
-# Langue de l'interface : "auto" (celle de Windows), "en" (anglais), "fr" (français)
-language = "auto"
-"#;
-
-/// Emotions created on first launch, in the Windows language. The numeric
-/// prefix sets the order around the wheel (1 = top, then clockwise); it is
-/// not displayed.
-const SAMPLE_EMOTIONS_EN: &[&str] = &[
-    "1_😂 Laugh",
-    "2_😍 Love",
-    "3_🔥 Hype",
-    "4_👍 OK",
-    "5_🤔 Hmm",
-    "6_😮 Surprise",
-    "7_😡 Angry",
-    "8_😭 Sad",
+/// Emotions created on first launch, in the Windows language: (icon, name).
+/// Each one gets a folder of that name in the library.
+const SAMPLE_EMOTIONS_EN: &[(&str, &str)] = &[
+    ("😂", "Laugh"),
+    ("😍", "Love"),
+    ("🔥", "Hype"),
+    ("👍", "OK"),
+    ("🤔", "Hmm"),
+    ("😮", "Surprise"),
+    ("😡", "Angry"),
+    ("😭", "Sad"),
 ];
 
-const SAMPLE_EMOTIONS_FR: &[&str] = &[
-    "1_😂 Rire",
-    "2_😍 Amour",
-    "3_🔥 Hype",
-    "4_👍 OK",
-    "5_🤔 Hmm",
-    "6_😮 Surprise",
-    "7_😡 Colère",
-    "8_😭 Triste",
+const SAMPLE_EMOTIONS_FR: &[(&str, &str)] = &[
+    ("😂", "Rire"),
+    ("😍", "Amour"),
+    ("🔥", "Hype"),
+    ("👍", "OK"),
+    ("🤔", "Hmm"),
+    ("😮", "Surprise"),
+    ("😡", "Colère"),
+    ("😭", "Triste"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,6 +75,30 @@ pub enum OutsideText {
     Paste,
 }
 
+impl OutsideText {
+    /// Its value in emogif.toml.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutsideText::Copy => "copy",
+            OutsideText::Passthrough => "passthrough",
+            OutsideText::Paste => "paste",
+        }
+    }
+}
+
+/// An emotion of the wheel, as listed in emogif.toml.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct EmotionEntry {
+    /// Shown under the icon; may be empty.
+    #[serde(default)]
+    pub name: String,
+    /// An emoji, or the path of an image (see `library::Icon`); may be empty.
+    #[serde(default)]
+    pub icon: String,
+    /// Folder of its GIFs.
+    pub folder: PathBuf,
+}
+
 #[derive(serde::Deserialize, Default)]
 struct FileConfig {
     trigger: Option<String>,
@@ -110,13 +106,40 @@ struct FileConfig {
     outside_text: OutsideText,
     #[serde(default)]
     language: Language,
+    library: Option<PathBuf>,
+    /// Missing in files written before the Settings window.
+    emotion: Option<Vec<EmotionEntry>>,
 }
 
+#[derive(Clone, Debug)]
 pub struct Config {
     pub trigger: Trigger,
     pub trigger_text: String,
     pub outside_text: OutsideText,
     pub language: Language,
+    /// Where new emotions get their folder; `None`: the library itself.
+    pub library: Option<PathBuf>,
+    /// Emotions of the wheel, in order: the first one at the top, then
+    /// clockwise. Folders are absolute paths.
+    pub emotions: Vec<EmotionEntry>,
+}
+
+impl Config {
+    fn defaults() -> Config {
+        Config {
+            trigger: parse_trigger(DEFAULT_TRIGGER).expect("default trigger"),
+            trigger_text: DEFAULT_TRIGGER.into(),
+            outside_text: OutsideText::default(),
+            language: Language::default(),
+            library: None,
+            emotions: Vec::new(),
+        }
+    }
+
+    /// Folder where new emotions get their folder.
+    pub fn library_dir(&self, root: &Path) -> PathBuf {
+        self.library.clone().unwrap_or_else(|| root.to_path_buf())
+    }
 }
 
 pub fn default_root() -> PathBuf {
@@ -124,26 +147,79 @@ pub fn default_root() -> PathBuf {
     PathBuf::from(home).join("Emogif")
 }
 
+/// A path typed or saved relative to the library.
+pub fn absolute(root: &Path, path: &Path) -> PathBuf {
+    if path.is_relative() {
+        root.join(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Creates the library and its configuration on first launch; `true` if it
 /// was just created.
 pub fn ensure_root(root: &Path) -> io::Result<bool> {
     let first_run = !root.exists();
-    let french = lang::system_is_french();
     fs::create_dir_all(root)?;
-    let toml = root.join("emogif.toml");
-    if !toml.exists() {
-        fs::write(&toml, if french { DEFAULT_TOML_FR } else { DEFAULT_TOML_EN })?;
+    if root.join(FILE).exists() {
+        return Ok(first_run);
     }
-    if first_run {
-        for name in if french { SAMPLE_EMOTIONS_FR } else { SAMPLE_EMOTIONS_EN } {
-            fs::create_dir_all(root.join(name))?;
+    let emotions = if first_run {
+        let samples = if lang::system_is_french() {
+            SAMPLE_EMOTIONS_FR
+        } else {
+            SAMPLE_EMOTIONS_EN
+        };
+        let mut emotions = Vec::new();
+        for (icon, name) in samples {
+            let folder = root.join(name);
+            fs::create_dir_all(&folder)?;
+            emotions.push(EmotionEntry {
+                name: name.to_string(),
+                icon: icon.to_string(),
+                folder,
+            });
         }
-    }
+        emotions
+    } else {
+        // The file was deleted: list the folders already there.
+        library::scan(root)
+    };
+    save(
+        root,
+        &Config {
+            emotions,
+            ..Config::defaults()
+        },
+    )?;
     Ok(first_run)
 }
 
+/// Files written before the Settings window have no list of emotions: they
+/// were read from the folder names (`1_😂 Laugh`). Writes that list once,
+/// so that the Settings window can edit it. An invalid file is left alone.
+pub fn migrate(root: &Path) {
+    let Ok(text) = fs::read_to_string(root.join(FILE)) else {
+        return;
+    };
+    let Ok(file) = toml::from_str::<FileConfig>(&text) else {
+        return;
+    };
+    if file.emotion.is_some() {
+        return;
+    }
+    let cfg = from_file(file, root);
+    match save(root, &cfg) {
+        Ok(()) => log::info!(
+            "emogif.toml: {} emotions listed from the folder names",
+            cfg.emotions.len()
+        ),
+        Err(e) => log::warn!("Could not list the emotions in emogif.toml: {e}"),
+    }
+}
+
 pub fn load(root: &Path) -> Config {
-    let file: FileConfig = fs::read_to_string(root.join("emogif.toml"))
+    let file: FileConfig = fs::read_to_string(root.join(FILE))
         .ok()
         .and_then(|s| match toml::from_str(&s) {
             Ok(c) => Some(c),
@@ -153,24 +229,155 @@ pub fn load(root: &Path) -> Config {
             }
         })
         .unwrap_or_default();
+    from_file(file, root)
+}
+
+fn from_file(file: FileConfig, root: &Path) -> Config {
     let text = file.trigger.unwrap_or_else(|| DEFAULT_TRIGGER.into());
-    match parse_trigger(&text) {
-        Ok(trigger) => Config {
-            trigger,
-            trigger_text: text,
-            outside_text: file.outside_text,
-            language: file.language,
-        },
+    let (trigger, trigger_text) = match parse_trigger(&text) {
+        Ok(trigger) => (trigger, text),
         Err(e) => {
             log::warn!("Invalid trigger \"{text}\" ({e}), using \"{DEFAULT_TRIGGER}\".");
-            Config {
-                trigger: parse_trigger(DEFAULT_TRIGGER).unwrap(),
-                trigger_text: DEFAULT_TRIGGER.into(),
-                outside_text: file.outside_text,
-                language: file.language,
-            }
+            (
+                parse_trigger(DEFAULT_TRIGGER).expect("default trigger"),
+                DEFAULT_TRIGGER.into(),
+            )
+        }
+    };
+    let emotions = match file.emotion {
+        Some(list) => list
+            .into_iter()
+            .map(|e| EmotionEntry {
+                folder: absolute(root, &e.folder),
+                ..e
+            })
+            .collect(),
+        None => library::scan(root),
+    };
+    if emotions.len() > library::MAX_EMOTIONS {
+        log::warn!(
+            "{} emotions listed: only the first {} are shown.",
+            emotions.len(),
+            library::MAX_EMOTIONS
+        );
+    }
+    Config {
+        trigger,
+        trigger_text,
+        outside_text: file.outside_text,
+        language: file.language,
+        library: file.library.map(|p| absolute(root, &p)),
+        emotions,
+    }
+}
+
+/// Writes emogif.toml, with comments in the interface language. Folders
+/// inside the library are written relative to it.
+pub fn save(root: &Path, cfg: &Config) -> io::Result<()> {
+    let tmp = root.join("emogif.toml.tmp");
+    fs::write(&tmp, render(root, cfg))?;
+    // Replaces the file in one step: never a half-written configuration.
+    fs::rename(&tmp, root.join(FILE))
+}
+
+fn render(root: &Path, cfg: &Config) -> String {
+    let relative = |p: &Path| {
+        p.strip_prefix(root)
+            .ok()
+            .filter(|r| !r.as_os_str().is_empty())
+            .unwrap_or(p)
+            .display()
+            .to_string()
+    };
+    let mut out = String::new();
+    out.push_str(tr(
+        "# Emogif — settings\n\
+         #\n\
+         # Changed by the Settings window (Emogif icon › Settings). You can also\n\
+         # edit this file: Emogif reloads it when it changes.\n\
+         \n\
+         # Button or shortcut to HOLD to open the wheel, then release to paste.\n\
+         # A short press keeps the wheel open: then pick with a click.\n\
+         # Examples: \"Mouse5\" (forward side button), \"Mouse4\", \"MiddleClick\",\n\
+         #           \"Ctrl+Shift+G\", \"Alt+Q\", \"F13\"\n",
+        "# Emogif — configuration\n\
+         #\n\
+         # Modifiée par la fenêtre Paramètres (icône d'Emogif › Paramètres). Tu peux\n\
+         # aussi éditer ce fichier : Emogif le recharge quand il change.\n\
+         \n\
+         # Bouton ou raccourci à MAINTENIR pour ouvrir la roue, puis relâcher pour\n\
+         # coller. Un appui bref garde la roue ouverte : on choisit alors au clic.\n\
+         # Exemples : \"Mouse5\" (bouton latéral avancer), \"Mouse4\", \"MiddleClick\",\n\
+         #            \"Ctrl+Shift+G\", \"Alt+Q\", \"F13\"\n",
+    ));
+    out.push_str(&format!("trigger = {}\n\n", toml_string(&cfg.trigger_text)));
+    out.push_str(tr(
+        "# Outside a text field:\n\
+         #   \"copy\"        the wheel opens, the GIF is copied (Ctrl+V to paste it)\n\
+         #   \"passthrough\" the wheel does not open, the button keeps its normal role\n\
+         #   \"paste\"       no detection, always paste\n",
+        "# Hors d'une zone de texte :\n\
+         #   \"copy\"        la roue s'ouvre, le GIF est copié (Ctrl+V pour le coller)\n\
+         #   \"passthrough\" la roue ne s'ouvre pas, le bouton garde son rôle normal\n\
+         #   \"paste\"       pas de détection, on colle toujours\n",
+    ));
+    out.push_str(&format!("outside_text = \"{}\"\n\n", cfg.outside_text.as_str()));
+    out.push_str(tr(
+        "# Interface language: \"auto\" (same as Windows), \"en\" (English), \"fr\" (French)\n",
+        "# Langue de l'interface : \"auto\" (celle de Windows), \"en\" (anglais), \"fr\" (français)\n",
+    ));
+    out.push_str(&format!("language = \"{}\"\n\n", cfg.language.as_str()));
+    out.push_str(tr(
+        "# Folder where new emotions get their folder (default: this folder).\n",
+        "# Dossier où les nouvelles émotions reçoivent leur dossier (par défaut : ce dossier).\n",
+    ));
+    match &cfg.library {
+        Some(dir) => out.push_str(&format!("library = {}\n\n", toml_string(&dir.display().to_string()))),
+        None => out.push_str("# library = 'D:\\GIFs'\n\n"),
+    }
+    out.push_str(tr(
+        "# Emotions of the wheel, in order: the first one at the top, then\n\
+         # clockwise (8 at most).\n\
+         #   name    shown under the icon\n\
+         #   icon    an emoji, or the path of an image (PNG, ICO, JPG, BMP, GIF)\n\
+         #   folder  folder of its GIFs (relative to this folder, or a full path)\n",
+        "# Émotions de la roue, dans l'ordre : la première en haut, puis dans le\n\
+         # sens des aiguilles d'une montre (8 au maximum).\n\
+         #   name    affiché sous l'icône\n\
+         #   icon    un emoji, ou le chemin d'une image (PNG, ICO, JPG, BMP, GIF)\n\
+         #   folder  dossier de ses GIFs (relatif à ce dossier, ou chemin complet)\n",
+    ));
+    if cfg.emotions.is_empty() {
+        out.push_str("emotion = []\n");
+    }
+    for e in &cfg.emotions {
+        out.push_str(&format!(
+            "\n[[emotion]]\nname = {}\nicon = {}\nfolder = {}\n",
+            toml_string(&e.name),
+            toml_string(&e.icon),
+            toml_string(&relative(&e.folder)),
+        ));
+    }
+    out
+}
+
+/// A TOML string: literal ('...') for Windows paths, which then keep their
+/// backslashes as they are, basic ("...") otherwise.
+fn toml_string(s: &str) -> String {
+    if s.contains('\\') && !s.contains('\'') && !s.chars().any(char::is_control) {
+        return format!("'{s}'");
+    }
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
         }
     }
+    out.push('"');
+    out
 }
 
 pub fn parse_trigger(s: &str) -> Result<Trigger, String> {
@@ -270,17 +477,64 @@ mod tests {
     }
 
     #[test]
-    fn default_toml_is_valid() {
-        for text in [DEFAULT_TOML_EN, DEFAULT_TOML_FR] {
-            let f: FileConfig = toml::from_str(text).unwrap();
-            assert_eq!(f.trigger.as_deref(), Some(DEFAULT_TRIGGER));
-            assert_eq!(f.outside_text, OutsideText::Copy);
-            assert_eq!(f.language, Language::Auto);
-        }
+    fn reads_older_files() {
         let f: FileConfig = toml::from_str("outside_text = \"passthrough\"\nlanguage = \"fr\"").unwrap();
         assert_eq!(f.outside_text, OutsideText::Passthrough);
         assert_eq!(f.language, Language::Fr);
+        assert!(f.emotion.is_none());
         let f: FileConfig = toml::from_str("").unwrap();
         assert_eq!(f.language, Language::Auto);
+    }
+
+    #[test]
+    fn toml_strings_round_trip() {
+        for s in ["😂", "", "say \"hi\"", r"C:\GIFs\Laugh", r"C:\it's\here", "tab\there"] {
+            let v: toml::Table = toml::from_str(&format!("v = {}", toml_string(s))).unwrap();
+            assert_eq!(v["v"].as_str(), Some(s));
+        }
+        assert_eq!(toml_string(r"C:\GIFs"), r"'C:\GIFs'");
+    }
+
+    #[test]
+    fn saved_settings_read_back() {
+        let root = Path::new(r"C:\Users\me\Emogif");
+        let cfg = Config {
+            trigger: parse_trigger("Ctrl+Shift+G").unwrap(),
+            trigger_text: "Ctrl+Shift+G".into(),
+            outside_text: OutsideText::Paste,
+            language: Language::Fr,
+            library: Some(r"D:\GIFs".into()),
+            emotions: vec![
+                EmotionEntry {
+                    name: "Laugh".into(),
+                    icon: "😂".into(),
+                    folder: root.join("1_😂 Laugh"),
+                },
+                EmotionEntry {
+                    name: "Cats \"meow\"".into(),
+                    icon: r"D:\icons\cat.png".into(),
+                    folder: r"E:\Cats".into(),
+                },
+            ],
+        };
+        for french in [false, true] {
+            lang::set(if french { Language::Fr } else { Language::En });
+            let text = render(root, &cfg);
+            assert!(text.contains("folder = \"1_😂 Laugh\""), "{text}");
+            let back = from_file(toml::from_str(&text).unwrap(), root);
+            assert_eq!(back.trigger_text, cfg.trigger_text);
+            assert_eq!(back.outside_text, cfg.outside_text);
+            assert_eq!(back.language, cfg.language);
+            assert_eq!(back.library, cfg.library);
+            assert_eq!(back.emotions, cfg.emotions);
+        }
+        let none = Config {
+            library: None,
+            emotions: Vec::new(),
+            ..cfg
+        };
+        let file: FileConfig = toml::from_str(&render(root, &none)).unwrap();
+        assert_eq!(file.emotion, Some(Vec::new()), "an empty list is still a list");
+        assert_eq!(file.library, None);
     }
 }

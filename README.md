@@ -6,9 +6,9 @@ Your GIFs, in your own folders. No online GIF library, no account, no third-part
 
 - Lightweight Windows app written in Rust (a single `.exe` of about 700 KB).
 - Animated GIFs stay animated: they are pasted as files.
-- Fully customizable: one folder = one emotion, and you put whatever GIFs you like in it.
+- Fully customizable: each emotion has a name, an icon (an emoji or your own image) and a folder of GIFs, anywhere on your PC.
 
-> The interface is available in English and French. By default it follows your Windows language: see `language` under [Configuration](#configuration).
+> The interface is available in English and French. By default it follows your Windows language: change it in [Settings](#settings).
 
 ## Installation
 
@@ -46,22 +46,35 @@ An emotion's first GIF sits on its axis: a straight outward gesture selects it. 
 ```
 %USERPROFILE%\Emogif\
   emogif.toml
-  1_😂 Laugh\
+  Laugh\
      laughing-cat.gif
      rofl.gif
-  2_😍 Love\
-  3_🔥 Hype\
+  Love\
+  Hype\
   ...
 ```
 
-- **One folder = one emotion.** Its name is `[number_]emoji label`. The number is optional and not displayed; it sets the order around the wheel: 1 at the top, then clockwise. Rename the sample folders as you like.
+- **Each emotion has its folder of GIFs**, in the library or anywhere else on your PC. Its name, its icon and its place on the wheel are set in [Settings](#settings).
 - **Up to 8 emotions** are shown.
 - **Add or remove GIFs** whenever you want: the wheel rereads the folders every time it opens.
 - **Add a GIF from your browser**: right-click the GIF, then "Copy image" or "Copy image address". Then, in the Emogif icon's menu: **Add the copied GIF to ▸ 😂 Laugh**. Emogif downloads the file and checks that it really is a GIF (WebP and MP4 are rejected). This also works with a file copied in File Explorer.
 
+## Settings
+
+**Settings…** in the icon's menu opens a window with:
+
+- **the emotions**, one row each, in wheel order: 1 at the top, then clockwise. For each one:
+  - an **icon**: type an emoji (**Win + .** opens the Windows emoji panel), or pick an image with **…** (PNG, ICO, JPG, BMP or GIF);
+  - a **name**, shown under the icon;
+  - its **GIF folder**, picked with **…**. Leave it empty and Emogif creates one, named after the emotion, in the library folder;
+  - **↑ ↓** to move it around the wheel, **×** to remove it (its folder and GIFs are kept).
+- **the shortcut** to hold, what happens **outside a text field**, the **language**, the **library folder** and **Start with Windows**.
+
+**Save** applies everything right away, without restarting.
+
 ## Configuration
 
-`%USERPROFILE%\Emogif\emogif.toml`, also reachable from the **Edit settings** menu item. Changes are applied without restarting.
+The settings are stored in `%USERPROFILE%\Emogif\emogif.toml`. The Settings window writes it, but you can also edit it by hand: Emogif applies the changes without restarting.
 
 ```toml
 # Button or shortcut to HOLD to open the wheel.
@@ -76,7 +89,23 @@ outside_text = "copy"
 
 # Interface language: "auto" (same as Windows), "en" (English), "fr" (French)
 language = "auto"
+
+# Folder where new emotions get their folder (default: the library itself).
+# library = 'D:\GIFs'
+
+# Emotions of the wheel, in order: the first one at the top, then clockwise.
+[[emotion]]
+name = "Laugh"
+icon = "😂"                     # an emoji, or the path of an image
+folder = "Laugh"                # relative to the library, or a full path
+
+[[emotion]]
+name = "Cats"
+icon = 'D:\Pictures\cat.png'
+folder = 'D:\GIFs\Cats'
 ```
+
+Libraries made by earlier versions named their emotions through their folders (`1_😂 Laugh`). Emogif lists them in `emogif.toml` once, on its first launch, and leaves the folders as they are.
 
 ## What Emogif does on your PC
 
@@ -93,7 +122,7 @@ Emogif does things that antivirus software keeps an eye on. Here they are, and w
 | Writes to `HKCU\...\Run` | only if you tick "Start with Windows" |
 
 - **No administrator rights**, no telemetry, no network connection other than the GIF downloads and update checks you ask for.
-- Emogif's data stays in `%USERPROFILE%\Emogif`: your GIFs, `emogif.toml`, `.emogif\recent.toml` (the list of recently used GIFs) and `.emogif\emogif.log`.
+- Emogif's data stays in `%USERPROFILE%\Emogif`: `emogif.toml`, `.emogif\recent.toml` (the list of recently used GIFs), `.emogif\emogif.log`, and your GIFs, unless you put an emotion's folder elsewhere.
 - **The log** (`.emogif\emogif.log`, 1 MB at most, the previous one is kept as `emogif.old.log`) records Emogif's own activity to help diagnose problems: GIFs chosen, text field detection, errors. It never records what you type. If Emogif hits an error it cannot recover from, it says so in a message box and writes the details there.
 
 **Limitation:** Windows does not allow simulating keystrokes into an app running as administrator. In that case, press Ctrl+V yourself.
@@ -144,8 +173,9 @@ Layout of `emogif/src`:
 | `wheel.rs` | geometry |
 | `paste.rs` | clipboard and pasting |
 | `focus.rs` | text field detection |
-| `media.rs`, `decoder.rs` | GIF decoding |
-| `library.rs` | folder reading |
+| `media.rs`, `decoder.rs` | GIF and image decoding |
+| `library.rs` | emotions and their GIFs |
+| `settings.rs` | Settings window |
 | `importer.rs` | adding GIFs from the clipboard |
 | `tray.rs` | tray icon and menu |
 | `startup.rs` | start with Windows |

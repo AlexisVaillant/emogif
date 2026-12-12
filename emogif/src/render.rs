@@ -19,7 +19,7 @@ use windows::{
                 D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
                 D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
                 D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
-                ID2D1PathGeometry, ID2D1SolidColorBrush,
+                ID2D1PathGeometry, ID2D1RenderTarget, ID2D1SolidColorBrush,
             },
             DirectWrite::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
@@ -66,6 +66,9 @@ pub struct Ring<'a> {
 /// Everything needed to draw the wheel.
 pub struct View<'a> {
     pub emotions: &'a [Emotion],
+    /// Image of each emotion, drawn instead of its emoji (None: emoji, or
+    /// the first letter of its name).
+    pub icons: Vec<Option<&'a ID2D1Bitmap>>,
     pub hover: Option<usize>,
     pub ring: Option<Ring<'a>>,
     pub title: String,
@@ -109,6 +112,45 @@ fn rect_at(cx: f32, cy: f32, w: f32, h: f32) -> D2D_RECT_F {
 
 fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
+}
+
+/// Creates a Direct2D bitmap from a decoded frame, for render target `rt`.
+pub fn create_bitmap(rt: &ID2D1RenderTarget, f: &Frame) -> Result<ID2D1Bitmap> {
+    let props = D2D1_BITMAP_PROPERTIES {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+    };
+    unsafe {
+        rt.CreateBitmap(
+            D2D_SIZE_U {
+                width: f.w,
+                height: f.h,
+            },
+            Some(f.bgra.as_ptr() as *const c_void),
+            f.w * 4,
+            &props,
+        )
+    }
+}
+
+/// Draws `b` as large as fits in `area`, centered, its proportions kept.
+pub fn draw_picture(rt: &ID2D1RenderTarget, b: &ID2D1Bitmap, area: D2D_RECT_F) {
+    let (w, h) = (area.right - area.left, area.bottom - area.top);
+    unsafe {
+        let size = b.GetSize();
+        let s = (w / size.width).min(h / size.height);
+        let dest = rect_at(
+            (area.left + area.right) / 2.0,
+            (area.top + area.bottom) / 2.0,
+            size.width * s,
+            size.height * s,
+        );
+        rt.DrawBitmap(b, Some(&dest), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+    }
 }
 
 pub struct Renderer {
@@ -299,25 +341,13 @@ impl Renderer {
 
     /// Creates a Direct2D bitmap from a decoded frame.
     pub fn bitmap(&self, f: &Frame) -> Result<ID2D1Bitmap> {
-        let props = D2D1_BITMAP_PROPERTIES {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-        };
-        unsafe {
-            self.rt.CreateBitmap(
-                D2D_SIZE_U {
-                    width: f.w,
-                    height: f.h,
-                },
-                Some(f.bgra.as_ptr() as *const c_void),
-                f.w * 4,
-                &props,
-            )
-        }
+        create_bitmap(&self.rt, f)
+    }
+
+    /// An image scaled to fit a `side` × `side` square centered on
+    /// (cx, cy), its proportions kept.
+    fn picture(&self, b: &ID2D1Bitmap, cx: f32, cy: f32, side: f32) {
+        draw_picture(&self.rt, b, rect_at(cx, cy, side, side));
     }
 
     /// Rounded square thumbnail, image cropped to fill ("cover").
@@ -426,10 +456,11 @@ impl Renderer {
                 let (ex, ey) = (c + rm * mid.cos(), c + rm * mid.sin());
                 let has_label = !emo.label.is_empty();
                 let icon_y = if has_label { ey - 9.0 } else { ey };
-                match &emo.emoji {
-                    Some(e) => self.text(e, &self.emoji, rect_at(ex, icon_y, 70.0, 52.0), TEXT),
-                    None => {
-                        let first: String = emo.label.chars().take(1).collect::<String>().to_uppercase();
+                match (v.icons.get(i).copied().flatten(), &emo.emoji) {
+                    (Some(image), _) => self.picture(image, ex, icon_y, 44.0),
+                    (None, Some(e)) => self.text(e, &self.emoji, rect_at(ex, icon_y, 70.0, 52.0), TEXT),
+                    (None, None) => {
+                        let first: String = emo.title().chars().take(1).collect::<String>().to_uppercase();
                         self.text(&first, &self.letter, rect_at(ex, icon_y, 70.0, 52.0), TEXT)
                     }
                 }

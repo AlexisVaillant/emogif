@@ -37,6 +37,7 @@ mod overlay;
 mod paste;
 mod recent;
 mod render;
+mod settings;
 mod startup;
 mod tray;
 mod update;
@@ -48,6 +49,7 @@ use windows::{
     Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
         System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
             Console::{ATTACH_PARENT_PROCESS, AttachConsole},
             Threading::CreateMutexW,
         },
@@ -88,6 +90,7 @@ fn main() {
     }
     let cfg = config::load(&root);
     lang::set(cfg.language);
+    config::migrate(&root);
 
     if let Some(i) = args.iter().position(|a| a == "--probe") {
         let secs = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(20u64);
@@ -100,6 +103,12 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         return;
+    }
+
+    // COM on this thread, single-threaded as the Windows file pickers
+    // require: images of the emotions, folder and image pickers.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
 
     if let Some(out) = arg(&args, "--snapshot") {
@@ -138,14 +147,19 @@ fn main() {
         std::mem::forget(_instance);
     }
 
-    let emotions = library::load(&root);
+    let emotions = library::load(&cfg.emotions, &root);
     log::info!("Emogif {} — library: {}", env!("CARGO_PKG_VERSION"), root.display());
     for e in &emotions {
+        let icon = match (&e.emoji, &e.image) {
+            (Some(emoji), _) => emoji.as_str(),
+            (None, Some(_)) => "▣",
+            (None, None) => "·",
+        };
         log::info!(
-            "  {} {:<12} {} GIF(s)",
-            e.emoji.as_deref().unwrap_or("·"),
-            e.label,
-            e.gifs.len()
+            "  {icon} {:<12} {} GIF(s) — {}",
+            e.title(),
+            e.gifs.len(),
+            e.folder.display()
         );
     }
     log::info!("Trigger: {}", cfg.trigger_text);
@@ -207,8 +221,14 @@ fn snapshot(
     (hover, gif, page): (Option<usize>, Option<usize>, usize),
     scale: f32,
 ) -> Result<(), String> {
-    let emotions = library::load(root);
+    let cfg = config::load(root);
+    let emotions = library::load(&cfg.emotions, root);
     let mut r = render::Renderer::new().map_err(|e| e.to_string())?;
+    let mut icons = std::collections::HashMap::new();
+    for path in emotions.iter().filter_map(|e| e.image.as_ref()) {
+        let frame = media::load_image(path, media::ICON_SIDE)?;
+        icons.insert(path.clone(), r.bitmap(&frame).map_err(|e| e.to_string())?);
+    }
     r.ensure_size(scale).map_err(|e| e.to_string())?;
     // Thumbnails decoded right away (no thread here).
     let mut thumbs = std::collections::HashMap::new();
@@ -219,7 +239,15 @@ fn snapshot(
         }
     }
     let copy_mode = std::env::args().any(|a| a == "--copy-mode");
-    let view = overlay::build_view(&emotions, hover, gif, page, copy_mode, |p| thumbs.get(p));
+    let view = overlay::build_view(
+        &emotions,
+        hover,
+        gif,
+        page,
+        copy_mode,
+        |p| thumbs.get(p),
+        |p| icons.get(p),
+    );
     if std::env::args().any(|a| a == "--toast") {
         r.draw_toast(overlay::copied_toast()).map_err(|e| e.to_string())?;
     } else {

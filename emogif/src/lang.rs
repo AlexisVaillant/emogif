@@ -21,6 +21,15 @@ pub enum Language {
 }
 
 impl Language {
+    /// Its value in emogif.toml.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Language::Auto => "auto",
+            Language::En => "en",
+            Language::Fr => "fr",
+        }
+    }
+
     pub fn is_french(self) -> bool {
         match self {
             Language::Auto => system_is_french(),
